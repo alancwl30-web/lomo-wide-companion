@@ -36,6 +36,10 @@
         ></canvas>
         <span id="reading"></span>
       </div>
+      <div id="aim" hidden>
+        <p data-t="保持手機高度，將中心十字對準腳底或物件接地點，再鎖定。|Keep phone height fixed. Aim the cross at the base on level ground, then lock."></p>
+        <div class="toolbar"><button id="lock" disabled></button><button id="cancelAim" data-t="取消|Cancel"></button></div>
+      </div>
       <button id="shoot" data-t="試拍即影即有|Try instant film"></button>
       <p id="coverage"></p>
       <div class="toolbar">
@@ -81,12 +85,29 @@
       <article>
         <div class="line">
           <strong data-t="拍攝建議|Suggested settings"></strong
-          ><button id="apply" data-t="套用預覽|Preview these"></button>
+          ><button id="apply" data-t="套用曝光|Apply exposure"></button>
         </div>
         <div id="suggest"></div>
         <p id="why"></p>
       </article>
       <div id="alerts"></div>
+      <div class="line">
+        <strong data-t="對焦環|Focus ring"></strong
+        ><small id="focusNote"></small>
+      </div>
+      <div class="tabs" id="ring">
+        <button>0.6 m</button><button>1–2 m</button><button>∞</button>
+      </div>
+      <p id="distanceState"></p>
+      <details id="distanceOptions">
+        <summary data-t="估距選項|Distance options"></summary>
+        <button id="autoD" data-t="返回自動估距|Use automatic estimate"></button>
+        <p data-t="地面估距適用於平地。輸入後鏡離地高度，保持高度再向下瞄準。|For level ground, enter the rear camera height, then tilt down without changing height."></p>
+        <label for="height" data-t="手機鏡頭離地高度 (cm)|Camera height (cm)"></label>
+        <input id="height" type="number" inputmode="decimal" min="10" max="300" value="140" />
+        <button id="ground" data-t="用後鏡瞄準地面|Aim rear camera at ground"></button>
+        <p id="groundStatus" role="status"></p>
+        <details><summary data-t="手動輸入距離|Manual distance"></summary>
       <div class="line">
         <label for="meters" data-t="主體距離|Subject distance"></label>
         <div class="unit">
@@ -113,13 +134,8 @@
       <div class="marks">
         <span>0.1 m</span><span>5 m</span><span>10 m</span>
       </div>
-      <div class="line">
-        <strong data-t="對焦環|Focus ring"></strong
-        ><small id="focusNote"></small>
-      </div>
-      <div class="tabs" id="ring">
-        <button>0.6 m</button><button>1–2 m</button><button>∞</button>
-      </div>
+        </details>
+      </details>
       <div class="line">
         <strong data-t="閃光燈模擬|Flash simulation"></strong>
         <div class="tabs" id="flash">
@@ -137,6 +153,11 @@
     <form method="dialog"><button aria-label="Close">×</button></form>
     <h2 id="printTitle" data-t="試拍成品|Instant print"></h2>
     <img id="result" alt="Instax Wide simulation" />
+    <div class="tabs" id="looks">
+      <button data-t="Lomo 濃調|Lomo Rich"></button>
+      <button data-t="柔暖復古|Warm Fade"></button>
+      <button data-t="原版 V4|Classic V4"></button>
+    </div>
     <strong id="recipe"></strong>
     <p id="printNote"></p>
     <div class="toolbar">
