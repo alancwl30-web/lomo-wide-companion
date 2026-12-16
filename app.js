@@ -26,7 +26,7 @@ let en = false,
   phone = 24;
 let scene = demo,
   stream = null,
-  timer,
+  cancelFrame = null,
   request = 0,
   notice = "",
   advice,
@@ -165,7 +165,8 @@ $("device").onchange = () => {
 $("safe").onchange = $("blur").onchange = refresh;
 function stop() {
   request++;
-  clearInterval(timer);
+  cancelFrame?.();
+  cancelFrame = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   video.srcObject = null;
@@ -222,7 +223,7 @@ async function start(id) {
       }
     };
     refresh();
-    timer = setInterval(draw, 100);
+    scheduleFrame(token);
     const list = await navigator.mediaDevices
       .enumerateDevices()
       .catch(() => []);
@@ -318,13 +319,32 @@ function buildMap(p, o) {
   return { map, gain, radius };
 }
 const images = previews.map(() => out.createImageData(W, H));
+for (const image of images)
+  for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
 const tables = [0.5, 1, 2].map((m) =>
   Uint8ClampedArray.from({ length: 2048 }, (_, i) => i * m ** (1 / 2.2)),
 );
-function draw() {
+// Keep only one callback outstanding, including when switching cameras.
+function scheduleFrame(token) {
+  function next(now) {
+    if (token !== request || scene !== video) return;
+    scheduleFrame(token);
+    if (now - lastPaint >= 30) draw(now);
+  }
+  if (video.requestVideoFrameCallback && video.cancelVideoFrameCallback) {
+    const id = video.requestVideoFrameCallback(next);
+    cancelFrame = () => video.cancelVideoFrameCallback(id);
+  } else {
+    const id = requestAnimationFrame(next);
+    cancelFrame = () => cancelAnimationFrame(id);
+  }
+}
+let lastPaint = -Infinity, lastAnalysis = -Infinity;
+function draw(now = performance.now()) {
   if (scene === video && video.readyState < 2) return;
   const w = scene.videoWidth || scene.width,
     h = scene.videoHeight || scene.height;
+  if (!w || !h) return;
   const p = profiles[lens],
     o = optics(lens, d, ring, scene === demo ? 21 : phone, w / h);
   const scale = Math.max(W / w, H / h) * o.zoom;
@@ -335,6 +355,10 @@ function draw() {
     w * scale,
     h * scale,
   );
+  const live = scene === video;
+  const smoothLight = live && !dirty && now - lastPaint < 150;
+  const analyze = !live || dirty || now - lastAnalysis >= 120;
+  if (live) lastPaint = now;
   if (dirty) {
     mapping = buildMap(p, o);
     dirty = false;
@@ -349,23 +373,28 @@ function draw() {
     hot = 0,
     cold = 0;
   const bins = new Uint32Array(64);
+  const active = ev + 1;
+  const weights = [54, 183, 19];
+  const a = images[active].data;
   for (let k = 0; k < map.length; k++) {
     const pos = map[k],
       i = k * 4,
       r = radius[k],
       delta = r * 4,
       dy = delta * W;
-    const light =
-      0.2126 * src[pos] + 0.7152 * src[pos + 1] + 0.0722 * src[pos + 2];
-    sum += light;
-    hi += light >= 245;
-    lo += light <= 18;
-    if (
-      Math.abs((k % W) - x * W) < W * 0.12 &&
-      Math.abs(Math.floor(k / W) - y * H) < H * 0.18
-    ) {
-      mid += light;
-      count++;
+    if (analyze) {
+      const light =
+        0.2126 * src[pos] + 0.7152 * src[pos + 1] + 0.0722 * src[pos + 2];
+      sum += light;
+      hi += light >= 245;
+      lo += light <= 18;
+      if (
+        Math.abs((k % W) - x * W) < W * 0.12 &&
+        Math.abs(Math.floor(k / W) - y * H) < H * 0.18
+      ) {
+        mid += light;
+        count++;
+      }
     }
     const smooth =
       r &&
@@ -373,6 +402,7 @@ function draw() {
       pos < src.length - dy - delta - 4 &&
       pos % (W * 4) >= delta &&
       pos % (W * 4) < W * 4 - delta;
+    let luminance = 0;
     for (let ch = 0; ch < 3; ch++) {
       const t = pos + ch;
       const rgb = smooth
@@ -388,15 +418,27 @@ function draw() {
           10
         : src[t];
       const val = Math.round(rgb * gain[k]);
-      for (let f = 0; f < 3; f++) images[f].data[i + ch] = tables[f][val];
+      // Meter unfiltered pixels. Dampen only minor live-preview changes.
+      if (analyze) {
+        for (let f = 0; f < 3; f++)
+          if (f !== active) images[f].data[i + ch] = tables[f][val];
+      }
+      const value = tables[active][val];
+      luminance += value * weights[ch];
+      const previous = a[i + ch];
+      a[i + ch] = smoothLight && Math.abs(value - previous) <= 12 && Math.abs(value - previous) > 1
+        ? (value + previous) / 2 : value;
     }
-    for (let f = 0; f < 3; f++) images[f].data[i + 3] = 255;
-    const a = images[ev + 1].data,
-      L = (a[i] * 54 + a[i + 1] * 183 + a[i + 2] * 19) >> 8;
+    if (!analyze) continue;
+    const L = luminance >> 8;
     bins[L >> 2]++;
     hot += L >= 245;
     cold += L <= 18;
   }
+  out.putImageData(images[active], 0, 0);
+  screenCtx.drawImage(out.canvas, 0, 0, 792, 496);
+  if (!analyze) return;
+  lastAnalysis = now;
   const n = map.length;
   advice = assess(
     sum / n,
@@ -409,7 +451,6 @@ function draw() {
   images.forEach((im, i) => {
     out.putImageData(im, 0, 0);
     previews[i].drawImage(out.canvas, 0, 0, 198, 124);
-    if (i === ev + 1) screenCtx.drawImage(out.canvas, 0, 0, 792, 496);
   });
   hist.clearRect(0, 0, 256, 90);
   const max = Math.sqrt(Math.max(...bins));
