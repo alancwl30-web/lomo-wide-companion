@@ -193,16 +193,24 @@ function updateExposure(now) {
       Math.pow((s.ambient + s.fill*i/255) * 2 ** bias, 1/2.2)));
     dirty = true;
   }
-  const origin = !automatic ? tr("手動場景估算|Scene preset") :
+  const origin = !automatic ? tr("手動估算|Preset") + " · " + ($("light").selectedOptions?.[0]?.textContent || "").split(" · ")[0] :
     metered !== null ? tr("手機參數推算 · 請核對鏡頭|Camera estimate · Verify lens") :
-    tr("無測光資料 · 暫用室內 EV 6，請按場景更改|No meter · Indoor EV 6 assumed. Choose lighting.");
+    tr("未能測光 · 暫用一般室內，可在進階資訊更改|No meter · Indoor assumed. Adjust in Advanced.");
   set("origin", origin + (flash && !known ? tr(" · 補光按對焦檔估算| · Flash based on ring") : ""));
   set("diagnostics", (live ? phone + " mm · " : "") +
     (metered === null ? tr("未有可用 ISO、曝光時間或鏡頭資料。|Missing supported ISO, shutter or optics.") :
       "ISO " + settings.iso + " · " + shutterLabel(settings.exposureTime/10000)) +
     tr(" 光圈切換、補光量及手震屬模擬。| Aperture choice, flash and shake are approximate."));
   set("bias", " " + bias + " EV");
-  set("exposureText", "EV100 " + level + " · f/" + shot.aperture + " · " +
+  set("risk", shot.stops > 1.05 ? tr("容易過曝，請減少入光或移到陰影處。|Overexposure risk. Reduce light or move into shade.") :
+    shot.stops < -1.05 ? (flash ? tr("閃燈只照亮近處，背景可能偏暗。|Flash lights nearby subjects. Background may be dark.") :
+      tr("光線不足，試開閃燈或延長曝光。|Low light. Try flash or a longer exposure.")) :
+    shot.time > 1/30 && !$("support").checked ? tr("慢快門，手持容易矇。建議固定相機。|Slow shutter. Keep the camera steady.") :
+      program === 0 ? tr("Auto 會補償光暗，預覽亮度可能相近。|Auto compensates for changing light.") :
+      tr("請留意主體及背景光暗。|Check subject and background brightness."));
+  set("delta", tr("環境光曝光差 |Ambient exposure ") + (shot.stops > 0 ? "+" : "") + shot.stops.toFixed(1) +
+    tr(" EV，未計補光。| EV before flash."));
+  set("exposureText", tr("推算 · |Estimated · ") + "EV100 " + level + " · f/" + shot.aperture + " · " +
     shutterLabel(shot.time) + " · ISO 800");
 }
 const groups = {
@@ -255,7 +263,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v6|LIVE · v6")
+        ? tr("即時 · v6.1|LIVE · v6.1")
         : tr("相片|PHOTO"),
   );
   set(
@@ -707,9 +715,7 @@ function explain(o, hot, cold) {
               : "畫面光暗較均衡，先試 0 EV。|Balanced tones. Start at 0 EV.",
     ),
   );
-  if (program) set("why", tr("環境光曝光差 |Ambient exposure ") +
-    (shot.stops > 0 ? "+" : "") + shot.stops.toFixed(1) + " EV" +
-    tr("，未計補光。曝光補償只限 Auto。| before flash. Compensation is Auto only."));
+  if (program) set("why", tr("曝光補償只適用於 Auto。|Exposure compensation is available in Auto only."));
   if (shot.time > 1/30 && !$("support").checked) {
     w.push(tr("慢快門 · 試拍會模擬手震，建議用腳架。|Slow shutter · Simulated shake on print. Try a tripod."));
     if (!program) set("why", tr("自動延長曝光，手持容易矇。|Auto extends exposure. Handheld blur is likely."));
@@ -874,7 +880,7 @@ $("shoot").onclick = () => {
   prints = [];
   develop(look);
   set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent +
-    " · f/" + shot.aperture + " · " + shutterLabel(shot.time) +
+    (program === 2 ? " · " + shutterLabel(shot.time) : "") +
     tr(" · 對焦環 | · Ring ") + ["0.6 m","1–2 m","∞"][ring] +
     (known ? " · ≈ " + d + " m" : tr(" · 未測距| · Unmeasured")));
   set("printNote", ($("shoot").dataset.relative === "true"
