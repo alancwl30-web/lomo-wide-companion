@@ -53,3 +53,50 @@ function assess(avg, center, rim, hi, lo, d) {
   return { back, bright, dark, flash, ev };
 }
 if (typeof module !== "undefined") module.exports = { optics, assess };
+
+// Exposure time in MediaTrackSettings is expressed in 100 microsecond units.
+// Only use inferred scene EV with matched iPhone 16 optics and usable metadata.
+function cameraEV(settings, mm) {
+  const {iso, exposureTime, exposureCompensation = 0} = settings;
+  const aperture = mm === 13 ? 2.2 : mm === 26 ? 1.6 : null;
+  if (!aperture || settings.facingMode === "user" || settings.exposureMode === "manual" ||
+      !Number.isFinite(iso) || iso < 10 || iso > 51200 ||
+      !Number.isFinite(exposureTime) || exposureTime < 1 || exposureTime > 10000 ||
+      !Number.isFinite(exposureCompensation)) return null;
+  const value = Math.log2(aperture ** 2 * 1000000 / (iso * exposureTime)) + exposureCompensation;
+  return value >= -4 && value <= 20 ? value : null;
+}
+// Approximate program line, not a reverse-engineered meter. Film ISO = 800.
+// Select f/22 only if the required f/8 exposure is faster than 1/250 s.
+function filmExposure(sceneEV, program, compensation, bulbTime, flashOn, distance) {
+  const target = program === 0 ? compensation : 0;
+  const rate = 8 * 2 ** sceneEV;
+  const aperture = program === 0 && 64 * 2 ** target / rate < 1/250 ? 22 : 8;
+  const ideal = aperture ** 2 / rate;
+  const time = program === 1 ? 1/30 : program === 2 ? bulbTime :
+    Math.min(8, Math.max(1/250, ideal * 2 ** target));
+  const ambient = time / ideal;
+  // Illustrative fill limited by distance, not a measured flash power curve.
+  const available = (13 / (aperture * Math.max(0.1, distance))) ** 2;
+  const fill = flashOn ? Math.min(available, Math.max(0.35, 1 - ambient) * 2 ** target) : 0;
+  return { time, aperture, ambient, fill, stops: Math.log2(ambient) };
+}
+function shakeFrame(source, time, tripod, fill, aimX, aimY, width, height) {
+  const dest = source.slice();
+  if (tripod || time <= 1/30) return dest;
+  const radius = Math.min(14, Math.ceil(Math.sqrt(time * 30)));
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    const t = (j * width + i) * 4;
+    const weight = Math.min(0.9, fill) * Math.exp(-8 * ((i/width-aimX)**2 + (j/height-aimY)**2));
+    const dx = Math.min(radius, i, width-1-i);
+    const dy = Math.min(Math.round(dx/3), j, height-1-j);
+    const step = 4 * (dx + width*dy);
+    const half = 4 * (Math.round(dx/2) + width*Math.round(dy/2));
+    for (let c = t; c < t+3; c++) {
+      const blur = (source[c-step]+source[c-half]+source[c]+source[c+half]+source[c+step])/5;
+      dest[c] = weight * source[c] + (1-weight) * blur;
+    }
+  }
+  return dest;
+}
+if (typeof module !== "undefined") Object.assign(module.exports, { cameraEV, filmExposure, shakeFrame });

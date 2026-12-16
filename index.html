@@ -71,6 +71,38 @@
         aria-hidden="true"
       ></video>
       <p id="message" role="status"></p>
+      <section id="exposureBox">
+        <div id="modes" class="tabs"><button>Auto</button><button>1/30</button><button>Bulb</button></div>
+        <div class="line">
+          <label for="light" data-t="環境光|Lighting"></label>
+          <select id="light">
+            <option value="auto" data-t="自動 · 無讀數用室內|Auto · Indoor fallback"></option>
+            <option value="3" data-t="微光 · EV 3|Dim · EV 3"></option>
+            <option value="5" data-t="偏暗室內 · EV 5|Low indoor · EV 5"></option>
+            <option value="6" data-t="一般室內 · EV 6|Indoor · EV 6"></option>
+            <option value="8" data-t="光猛室內 · EV 8|Bright indoor · EV 8"></option>
+            <option value="11" data-t="開揚陰影 · EV 11|Shade · EV 11"></option>
+            <option value="13" data-t="陰天 · EV 13|Cloudy · EV 13"></option>
+            <option value="15" data-t="晴天 · EV 15|Sunny · EV 15"></option>
+            <option value="custom" data-t="自訂 EV100|Custom EV100"></option>
+          </select>
+        </div>
+        <label id="manualLight" hidden>EV100 <input type="number" min="-4" max="20" step="0.1" value="6" id="ev100"></label>
+        <label id="bulbLine" hidden><span data-t="曝光秒數|Seconds"></span> <input id="seconds" type="number" min="0.01" max="120" step="0.01" value="1"></label>
+        <strong id="exposureText"></strong>
+        <p id="origin"></p>
+        <label><input id="support" type="checkbox"> <span data-t="腳架 · 關閉試拍手震|Tripod · No simulated shake"></span></label>
+        <details>
+          <summary data-t="校準曝光與測光資料|Calibration and meter info"></summary>
+          <p id="diagnostics"></p>
+          <p data-t="用同一場景嘅實體相作參考，調整試拍亮度。只在本機記住偏移值，不改真機快門。|Match a real print under the same lighting. Only the preview offset is saved locally."></p>
+          <label for="offset" data-t="預覽亮度|Preview bias"></label>
+          <output id="bias"></output>
+          <input id="offset" type="range" min="-2" max="2" step="0.25" value="0">
+          <button id="zero" data-t="重設校準|Reset bias"></button>
+        </details>
+      </section>
+      <div id="compare">
       <div class="line">
         <strong data-t="曝光比較|Exposure"></strong
         ><small data-t="估算 · 非測光讀數|Estimate · Not a light meter"></small>
@@ -79,6 +111,7 @@
         <button><canvas></canvas><span>−1 EV</span></button
         ><button><canvas></canvas><span>0 EV</span></button
         ><button><canvas></canvas><span>+1 EV</span></button>
+      </div>
       </div>
     </section>
     <section>
@@ -160,6 +193,14 @@
     </div>
     <strong id="recipe"></strong>
     <p id="printNote"></p>
+    <details id="reference">
+      <summary data-t="比較實體相片|Compare a real print"></summary>
+      <label for="referenceFile" data-t="選擇同一場景嘅相片，只在本機比較。|Choose a photo of the same scene. Stays on this device."></label>
+      <input type="file" accept="image/*" id="referenceFile">
+      <img id="referenceImg" alt="Reference" hidden>
+      <p data-t="如模擬相偏光，可返回「校準曝光與測光資料」降低預覽亮度，再試拍。|If the simulation looks too bright, lower the preview bias under Calibration and retake."></p>
+      <button id="clearRef" data-t="移除參考相|Clear reference"></button>
+    </details>
     <div class="toolbar">
       <button id="again" data-t="再試拍|Retake"></button>
       <a id="savePrint" download="Lomo-Wide.png" data-t="下載相片|Download"></a>
@@ -176,6 +217,7 @@
         for="mm"
       ></label>
       <select id="mm"></select>
+      <p data-t="iPhone 16 主鏡 1× 選 26 mm，超廣角 0.5× 選 13 mm。此項不會切換手機鏡頭。|iPhone 16 main 1× uses 26 mm, ultra wide 0.5× uses 13 mm. This setting does not switch hardware."></p>
       <p
         data-t="請按實際鏡頭手動選擇。Safari 可能只提供一個鏡頭。橫置手機較接近菲林視角，直置會裁去上下部分。拍攝前請用真機取景器確認。|Select the actual source manually. Safari may expose only one camera. Hold landscape for a closer match. Portrait crops the top and bottom. Check the physical finder."
       ></p>
