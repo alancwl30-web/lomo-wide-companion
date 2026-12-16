@@ -6,13 +6,14 @@ const W = 594,
   H = 372,
   buffer = () =>
     Object.assign(document.createElement("canvas"), { width: W, height: H });
-const raw = buffer().getContext("2d", { willReadFrequently: true }),
-  out = buffer().getContext("2d");
+const raw = buffer().getContext("2d", { willReadFrequently: true });
+$("screen").width = W;
+$("screen").height = H;
 const screenCtx = $("screen").getContext("2d"),
   hist = $("hist").getContext("2d");
 const previews = [...document.querySelectorAll("#strip canvas")].map((c) => {
-  c.width = 198;
-  c.height = 124;
+  c.width = W;
+  c.height = H;
   return c.getContext("2d");
 });
 let en = false,
@@ -318,7 +319,7 @@ function buildMap(p, o) {
     }
   return { map, gain, radius };
 }
-const images = previews.map(() => out.createImageData(W, H));
+const images = previews.map(() => screenCtx.createImageData(W, H));
 for (const image of images)
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
 const tables = [0.5, 1, 2].map((m) =>
@@ -472,8 +473,9 @@ function draw(now = performance.now()) {
     hot += L >= 245;
     cold += L <= 18;
   }
-  out.putImageData(images[active], 0, 0);
-  screenCtx.drawImage(out.canvas, 0, 0, 792, 496);
+  // Never reuse a staging canvas between EVs. Each visible canvas
+  // receives its own RGBA data directly, scaled by CSS for display.
+  screenCtx.putImageData(images[active], 0, 0);
   if (!analyze) return;
   lastAnalysis = now;
   const n = map.length;
@@ -486,8 +488,7 @@ function draw(now = performance.now()) {
     d,
   );
   images.forEach((im, i) => {
-    out.putImageData(im, 0, 0);
-    previews[i].drawImage(out.canvas, 0, 0, 198, 124);
+    previews[i].putImageData(im, 0, 0);
   });
   hist.clearRect(0, 0, 256, 90);
   const max = Math.sqrt(Math.max(...bins));
