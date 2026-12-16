@@ -73,6 +73,25 @@
       <p id="message" role="status"></p>
       <section id="exposureBox">
         <div id="modes" class="tabs"><button>Auto</button><button>1/30</button><button>Bulb</button></div>
+        <label id="bulbLine" hidden><span data-t="曝光秒數|Seconds"></span> <input id="seconds" type="number" min="0.01" max="120" step="0.01" value="1"></label>
+      <div class="line">
+        <strong data-t="閃光燈|Flash"></strong>
+        <div class="tabs" id="flash">
+          <button>OFF</button><button>ON</button>
+        </div>
+      </div>
+      <div class="line">
+        <strong data-t="對焦環|Focus ring"></strong
+        ><small id="focusNote"></small>
+      </div>
+      <div class="tabs" id="ring">
+        <button>0.6 m</button><button>1–2 m</button><button>∞</button>
+      </div>
+        <p id="risk"></p>
+        <p id="origin"></p>
+        <details id="advanced">
+          <summary data-t="進階資訊 · 環境光與校準|Advanced · Lighting and calibration"></summary>
+        <label><input id="support" type="checkbox"> <span data-t="腳架 · 關閉試拍手震|Tripod · No simulated shake"></span></label>
         <div class="line">
           <label for="light" data-t="環境光|Lighting"></label>
           <select id="light">
@@ -88,12 +107,9 @@
           </select>
         </div>
         <label id="manualLight" hidden>EV100 <input type="number" min="-4" max="20" step="0.1" value="6" id="ev100"></label>
-        <label id="bulbLine" hidden><span data-t="曝光秒數|Seconds"></span> <input id="seconds" type="number" min="0.01" max="120" step="0.01" value="1"></label>
         <strong id="exposureText"></strong>
-        <p id="origin"></p>
-        <label><input id="support" type="checkbox"> <span data-t="腳架 · 關閉試拍手震|Tripod · No simulated shake"></span></label>
-        <details>
-          <summary data-t="校準曝光與測光資料|Calibration and meter info"></summary>
+          <p data-t="Auto 由相機選光圈及快門。以下數字係模擬推算，實機可能有差異。|In Auto the camera sets aperture and shutter. These estimates can differ from the camera."></p>
+          <p id="delta"></p>
           <p id="diagnostics"></p>
           <p data-t="用同一場景嘅實體相作參考，調整試拍亮度。只在本機記住偏移值，不改真機快門。|Match a real print under the same lighting. Only the preview offset is saved locally."></p>
           <label for="offset" data-t="預覽亮度|Preview bias"></label>
@@ -104,8 +120,8 @@
       </section>
       <div id="compare">
       <div class="line">
-        <strong data-t="曝光比較|Exposure"></strong
-        ><small data-t="估算 · 非測光讀數|Estimate · Not a light meter"></small>
+        <strong data-t="曝光補償|Exposure compensation"></strong
+        ><small data-t="輕觸選擇|Tap to choose"></small>
       </div>
       <div id="strip">
         <button><canvas></canvas><span>−1 EV</span></button
@@ -124,13 +140,6 @@
         <p id="why"></p>
       </article>
       <div id="alerts"></div>
-      <div class="line">
-        <strong data-t="對焦環|Focus ring"></strong
-        ><small id="focusNote"></small>
-      </div>
-      <div class="tabs" id="ring">
-        <button>0.6 m</button><button>1–2 m</button><button>∞</button>
-      </div>
       <p id="distanceState"></p>
       <details id="distanceOptions">
         <summary data-t="估距選項|Distance options"></summary>
@@ -169,12 +178,6 @@
       </div>
         </details>
       </details>
-      <div class="line">
-        <strong data-t="閃光燈模擬|Flash simulation"></strong>
-        <div class="tabs" id="flash">
-          <button>OFF</button><button>ON</button>
-        </div>
-      </div>
       <footer>
         Lomo’Instant Wide · Instax Wide ISO 800<br /><span
           data-t="只在裝置分析 · 輕觸畫面指定主體|Processed locally · Tap the frame to place subject"
@@ -198,7 +201,7 @@
       <label for="referenceFile" data-t="選擇同一場景嘅相片，只在本機比較。|Choose a photo of the same scene. Stays on this device."></label>
       <input type="file" accept="image/*" id="referenceFile">
       <img id="referenceImg" alt="Reference" hidden>
-      <p data-t="如模擬相偏光，可返回「校準曝光與測光資料」降低預覽亮度，再試拍。|If the simulation looks too bright, lower the preview bias under Calibration and retake."></p>
+      <p data-t="如模擬相偏亮，可返回「進階資訊」降低預覽亮度，再試拍。|If the simulation looks too bright, lower the preview bias under Advanced and retake."></p>
       <button id="clearRef" data-t="移除參考相|Clear reference"></button>
     </details>
     <div class="toolbar">
