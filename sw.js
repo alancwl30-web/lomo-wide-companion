@@ -1,4 +1,4 @@
-const version = "lomo-wide-v4";
+const version = "lomo-wide-v5";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     caches
