@@ -416,3 +416,18 @@ video {
   #print[open] #result { animation: develop 1.25s ease-out; }
   @keyframes develop { from { filter: contrast(.15) brightness(1.5) saturate(.1); } }
 }
+
+#distanceState, #distanceOptions p, #aim p { color: #ced2d2; font-size: 13px; line-height: 1.5; }
+#distanceOptions { background: #202425; padding: 0 14px; border-radius: 12px; }
+summary { padding: 13px 0; cursor: pointer; color: var(--accent); }
+#distanceOptions button { width: 100%; }
+#height { width: 74px; font-size: 16px; padding: 8px; margin: 0 0 12px 6px; }
+#finder.aiming::after { content: "+"; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #ffcf67; font: 42px monospace; text-shadow: 0 1px 4px #000; }
+#finder.aiming #target { display:none; }
+#lock { flex: 1; background: var(--accent); color: #171919; }
+#lock:disabled { opacity: .65; }
+#looks { margin: 0 0 14px; }
+#looks button { font-size: 12px; padding: 0 2px; }
+#recipe { line-height: 1.7; }
+
+#shoot[hidden], #aim[hidden] { display: none; }
