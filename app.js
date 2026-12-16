@@ -24,7 +24,7 @@ let en = false,
   flash = false,
   x = 0.5,
   y = 0.5,
-  phone = 24;
+  phone = 26;
 let scene = demo,
   stream = null,
   cancelFrame = null,
@@ -147,7 +147,66 @@ $("lock").onclick = () => {
   $("distanceOptions").open = false;
   refresh();
 };
+let program = 0, shot, meterAt = -Infinity, metered = null, settings = {};
+let exposureKey = "", factors;
+const modeName = () => ["Auto", "1/30", "Bulb"][program];
+const shutterLabel = t => t >= 1 ? +t.toFixed(2) + " s" : "1/" + Math.round(1/t) + " s";
+function readNumber(id, fallback) {
+  const el = $(id);
+  return Number.isFinite(el.valueAsNumber) ? Math.max(+el.min, Math.min(+el.max, el.valueAsNumber)) : fallback;
+}
+try {
+  const saved = Number(localStorage.getItem("wide.previewBias"));
+  if (Number.isFinite(saved) && Math.abs(saved) <= 2) $("offset").value = saved;
+} catch {}
+function saveBias() {
+  try { localStorage.setItem("wide.previewBias", $("offset").value); } catch {}
+  refresh();
+}
+$("zero").onclick = () => { $("offset").value = 0; saveBias(); };
+$("offset").oninput = saveBias;
+$("light").onchange = $("support").onchange = refresh;
+for (const id of ["seconds","ev100"]) $(id).onchange = () => {
+  $(id).value = readNumber(id, id === "seconds" ? 1 : 6);
+  refresh();
+};
+function updateExposure(now) {
+  const live = scene === video;
+  if (!live || dirty || now - meterAt > 600) {
+    meterAt = now;
+    settings = live ? stream?.getVideoTracks()[0]?.getSettings?.() || {} : {};
+    const measured = cameraEV(settings, phone);
+    metered = measured === null ? null : Math.round(measured*4)/4;
+  }
+  const source = $("light").value;
+  const automatic = source === "auto";
+  const level = automatic ? metered ?? 6 : source === "custom" ? readNumber("ev100",6) : Number(source);
+  const seconds = readNumber("seconds",1);
+  const bias = +$("offset").value;
+  const key = [level,program,seconds,bias,flash,d,ev].join("/");
+  if (key !== exposureKey) {
+    exposureKey = key;
+    const shots = [-1,0,1].map(v => filmExposure(level,program,v,seconds,flash,d));
+    shot = shots[ev+1];
+    // Cache linear-light ambient + flash at 256 beam weights for each EV.
+    factors = shots.map(s => Float32Array.from({length:256}, (_, i) =>
+      Math.pow((s.ambient + s.fill*i/255) * 2 ** bias, 1/2.2)));
+    dirty = true;
+  }
+  const origin = !automatic ? tr("手動場景估算|Scene preset") :
+    metered !== null ? tr("手機參數推算 · 請核對鏡頭|Camera estimate · Verify lens") :
+    tr("無測光資料 · 暫用室內 EV 6，請按場景更改|No meter · Indoor EV 6 assumed. Choose lighting.");
+  set("origin", origin + (flash && !known ? tr(" · 補光按對焦檔估算| · Flash based on ring") : ""));
+  set("diagnostics", (live ? phone + " mm · " : "") +
+    (metered === null ? tr("未有可用 ISO、曝光時間或鏡頭資料。|Missing supported ISO, shutter or optics.") :
+      "ISO " + settings.iso + " · " + shutterLabel(settings.exposureTime/10000)) +
+    tr(" 光圈切換、補光量及手震屬模擬。| Aperture choice, flash and shake are approximate."));
+  set("bias", " " + bias + " EV");
+  set("exposureText", "EV100 " + level + " · f/" + shot.aperture + " · " +
+    shutterLabel(shot.time) + " · ISO 800");
+}
 const groups = {
+  modes: i => { program = i; ev = 0; },
   lenses: (i) => {
     lens = i;
   
@@ -171,6 +230,7 @@ for (const [id, fn] of Object.entries(groups)) {
 }
 function refresh() {
   for (const [id, index] of Object.entries({
+    modes: program,
     lenses: lens,
     ring,
     strip: ev + 1,
@@ -179,6 +239,9 @@ function refresh() {
     Array.from($(id).children).forEach((b, i) =>
       b.setAttribute("aria-pressed", String(i === index)),
     );
+  $("bulbLine").hidden = program !== 2;
+  $("manualLight").hidden = $("light").value !== "custom";
+  $("compare").hidden = program !== 0;
   $("guides").hidden = !$("safe").checked;
   $("guides").style.inset = "19% 20%";
   $("target").style.left = x * 100 + "%";
@@ -192,12 +255,12 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v5|LIVE · v5")
+        ? tr("即時 · v6|LIVE · v6")
         : tr("相片|PHOTO"),
   );
   set(
     "reading",
-    ["−1", "0", "+1"][ev + 1] + " EV  " + (flash ? "⚡ ON" : "⚡ OFF"),
+    (program ? modeName() : ["−1", "0", "+1"][ev + 1] + " EV") + "  " + (flash ? "⚡ ON" : "⚡ OFF"),
   );
   dirty = true;
   draw();
@@ -212,7 +275,7 @@ function language() {
   $("setup").ariaLabel = tr("取景設定|Viewfinder settings");
   $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
   const notes = [
-    "先選 Lomo 鏡頭，輸入距離，點一下主體，再比較三張相。套用曝光不會改對焦環。手機對焦平面未必係主體距離。地面估距只計平地水平距離，移動後要重新估距。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Pick a Lomo lens, enter distance and tap the subject. Compare the three frames. Exposure suggestions leave the ring unchanged. Phone focus may miss the subject. Ground estimates are horizontal only. Measure again after moving. Set the camera by hand. Flash defaults to ON at power-up.",
+    "選鏡頭及拍攝模式，核對環境光。只有 Auto 可以比較三檔曝光。套用曝光不會改對焦環。手機對焦平面未必係主體距離。地面估距只計平地水平距離，移動後要重新估距。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Choose a lens and mode, then check lighting. Only Auto compares exposure compensation. Exposure suggestions leave the ring unchanged. Phone focus may miss the subject. Ground estimates are horizontal only. Measure again after moving. Set the camera by hand. Flash defaults to ON at power-up.",
     "右下顯示預覽設定。即時預覽會穩定光暗，直方圖及警示採用穩定前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. Live preview brightness is stabilized. The histogram and warnings use the unsmoothed simulation. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
     "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
     "超廣角請換專用取景器。約 0.3 m 用最近刻度（英文手冊 0.6 m，繁中版 0.5 m），一般用 ∞。中間距離未校準。|Use the accessory finder for Ultra Wide. At 0.3 m use the closest mark (English manual 0.6 m, Traditional Chinese 0.5 m). Normally use infinity. Intermediate distances are uncalibrated.",
@@ -261,12 +324,12 @@ $("range").oninput = () => {
 $("apply").onclick = () => {
 
   flash = advice.flash;
-  ev = advice.ev;
+  ev = program ? 0 : advice.ev;
   refresh();
 };
 $("device").add(new Option("", ""));
 for (const v of [12, 13, 14, 18, 21, 23, 24, 26, 28, 35, 48, 52, 77, 120])
-  $("mm").add(new Option(v + " mm", v));
+  $("mm").add(new Option(v + " mm" + (v === 26 ? " · iPhone 16 1×" : v === 13 ? " · iPhone 16 0.5×" : ""), v));
 $("mm").value = phone;
 $("mm").onchange = () => {
   phone = +$("mm").value;
@@ -407,6 +470,7 @@ let mapping;
 function buildMap(p, o) {
   const map = new Int32Array(W * H),
     gain = new Float32Array(W * H),
+    beam = new Uint8Array(W * H),
     radius = new Uint8Array(W * H);
   for (let j = 0, k = 0; j < H; j++)
     for (let i = 0; i < W; i++, k++) {
@@ -425,23 +489,15 @@ function buildMap(p, o) {
       radius[k] = $("blur").checked
         ? Math.round(o.blur * (1 - mix) + o.peripheral * mix)
         : 0;
-      gain[k] =
-        ((1 - r * r * p.falloff) *
-          (1 +
-            (flash
-              ? Math.min(6, 2.1 / (d * d)) *
-                Math.exp(-dist * 5 - r * (lens ? 3 : 1))
-              : 0))) **
-        (1 / 2.2);
+      gain[k] = (1 - r * r * p.falloff) ** (1/2.2);
+      beam[k] = Math.round(255 * Math.exp(-dist * 5 - r * (lens ? 3 : 1)));
     }
-  return { map, gain, radius };
+  return { map, gain, radius, beam };
 }
 const images = previews.map(() => screenCtx.createImageData(W, H));
 for (const image of images)
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
-const tables = [0.5, 1, 2].map((m) =>
-  Uint8ClampedArray.from({ length: 2048 }, (_, i) => i * m ** (1 / 2.2)),
-);
+
 // Keep only one callback outstanding, including when switching cameras.
 function scheduleFrame(token) {
   function next(now) {
@@ -505,6 +561,7 @@ function draw(now = performance.now()) {
     h = scene.videoHeight || scene.height;
   if (!w || !h) return;
   syncDistance(now);
+  updateExposure(now);
   const p = profiles[lens],
     o = optics(lens, d, ring, scene === demo ? 21 : phone, w / h);
   set("coverage", o.limited
@@ -527,7 +584,7 @@ function draw(now = performance.now()) {
     mapping = buildMap(p, o);
     dirty = false;
   }
-  const { map, gain, radius } = mapping,
+  const { map, gain, radius, beam } = mapping,
     src = raw.getImageData(0, 0, W, H).data;
   const correction = live ? previewGain(src, now, resetLight) : 1;
   let sum = 0,
@@ -582,15 +639,13 @@ function draw(now = performance.now()) {
             src[t - dy + delta]) /
           10
         : src[t];
-      const val = Math.round(rgb * gain[k]);
-      const display = Math.round(rgb * gain[k] * correction);
+      const base = rgb * gain[k];
+      const display = base * correction;
       if (analyze) {
-        luminance += tables[active][val] * weights[ch];
+        luminance += Math.min(255, Math.round(base*factors[active][beam[k]])) * weights[ch];
         for (let f = 0; f < 3; f++)
-          images[f].data[i + ch] = tables[f][display];
-      } else {
-        a[i + ch] = tables[active][display];
-      }
+          images[f].data[i+ch] = display * factors[f][beam[k]];
+      } else a[i+ch] = display * factors[active][beam[k]];
     }
     if (!analyze) continue;
     const L = luminance >> 8;
@@ -613,6 +668,9 @@ function draw(now = performance.now()) {
     lo / n,
     known ? d : 1.5,
   );
+  if (program) advice.ev = 0;
+  if ((shot.stops < -0.8 || (shot.time > 1/30 && !$("support").checked)) &&
+      (!known || (d >= 0.9 && d <= 3)) && program !== 2) advice.flash = true;
   images.forEach((im, i) => {
     previews[i].putImageData(im, 0, 0);
   });
@@ -630,9 +688,8 @@ function explain(o, hot, cold) {
   const label = ["0.6 m", "1–2 m", "∞"][o.selected];
   set(
     "suggest",
-    "Auto · " +
-      ["−1", "0", "+1"][a.ev + 1] +
-      " EV · ⚡ " +
+    modeName() + (program ? "" : " · " + ["−1", "0", "+1"][a.ev + 1] + " EV") +
+      " · ⚡ " +
       (a.flash ? "ON" : "OFF") +
       (known ? " · " + label : ""),
   );
@@ -650,6 +707,15 @@ function explain(o, hot, cold) {
               : "畫面光暗較均衡，先試 0 EV。|Balanced tones. Start at 0 EV.",
     ),
   );
+  if (program) set("why", tr("環境光曝光差 |Ambient exposure ") +
+    (shot.stops > 0 ? "+" : "") + shot.stops.toFixed(1) + " EV" +
+    tr("，未計補光。曝光補償只限 Auto。| before flash. Compensation is Auto only."));
+  if (shot.time > 1/30 && !$("support").checked) {
+    w.push(tr("慢快門 · 試拍會模擬手震，建議用腳架。|Slow shutter · Simulated shake on print. Try a tripod."));
+    if (!program) set("why", tr("自動延長曝光，手持容易矇。|Auto extends exposure. Handheld blur is likely."));
+  }
+  if (shot.stops < -1.05 && !flash) w.push(tr("環境光不足，可試補光或延長曝光。|Low light. Try flash or longer exposure."));
+  if (shot.stops > 1.05) w.push(tr("曝光偏高，請縮短快門或減少光線。|Too bright. Reduce light or use a shorter exposure."));
   set(
     "focusNote",
     !known ? tr("自行選檔|Choose ring") : o.tooClose ? tr("超出範圍|Too close") : tr("建議 |Suggested ") + label,
@@ -712,6 +778,24 @@ function explain(o, hot, cold) {
 }
 // 6 pixels/mm: WIDE paper 108 x 86, exposed area 99 x 62.
 // Tone curve and grain are illustrative, not a calibrated film profile.
+let referenceURL;
+function clearReference() {
+  $("referenceImg").hidden = true;
+  $("referenceImg").removeAttribute("src");
+  $("referenceFile").value = "";
+  if (referenceURL) URL.revokeObjectURL(referenceURL);
+  referenceURL = null;
+}
+$("clearRef").onclick = clearReference;
+$("referenceFile").onchange = () => {
+  const file = $("referenceFile").files[0];
+  if (!file) return;
+  clearReference();
+  referenceURL = URL.createObjectURL(file);
+  $("referenceImg").src = referenceURL;
+  $("referenceImg").hidden = false;
+};
+window.addEventListener("pagehide",clearReference);
 let look = 0, frozen = null, prints = [];
 // Integral image of bright areas for a soft, local halo.
 function filmLight(src) {
@@ -786,10 +870,11 @@ function develop(index) {
 }
 Array.from($("looks").children).forEach((b,i) => b.onclick = () => develop(i));
 $("shoot").onclick = () => {
-  frozen = { data: images[ev+1].data.slice() };
+  frozen = { data: shakeFrame(images[ev+1].data, shot.time, $("support").checked, shot.fill, x, y, W, H) };
   prints = [];
   develop(look);
   set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent +
+    " · f/" + shot.aperture + " · " + shutterLabel(shot.time) +
     tr(" · 對焦環 | · Ring ") + ["0.6 m","1–2 m","∞"][ring] +
     (known ? " · ≈ " + d + " m" : tr(" · 未測距| · Unmeasured")));
   set("printNote", ($("shoot").dataset.relative === "true"
