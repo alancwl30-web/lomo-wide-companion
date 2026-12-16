@@ -6,13 +6,14 @@ const W = 594,
   H = 372,
   buffer = () =>
     Object.assign(document.createElement("canvas"), { width: W, height: H });
-const raw = buffer().getContext("2d", { willReadFrequently: true }),
-  out = buffer().getContext("2d");
+const raw = buffer().getContext("2d", { willReadFrequently: true });
+$("screen").width = W;
+$("screen").height = H;
 const screenCtx = $("screen").getContext("2d"),
   hist = $("hist").getContext("2d");
 const previews = [...document.querySelectorAll("#strip canvas")].map((c) => {
-  c.width = 198;
-  c.height = 124;
+  c.width = W;
+  c.height = H;
   return c.getContext("2d");
 });
 let en = false,
@@ -80,7 +81,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時|LIVE")
+        ? tr("即時 · v3|LIVE · v3")
         : tr("相片|PHOTO"),
   );
   set(
@@ -101,7 +102,7 @@ function language() {
   $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
   const notes = [
     "先選 Lomo 鏡頭，輸入距離，點一下主體，再比較三張相。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Pick a Lomo lens, enter distance and tap the subject. Compare the three frames. Apply changes only here. Set the camera by hand. Flash defaults to ON at power-up.",
-    "右下顯示預覽設定。左下直方圖由暗到光，反映所選模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. The histogram runs from shadows to highlights for the selected preview. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
+    "右下顯示預覽設定。即時預覽會穩定光暗，直方圖及警示採用穩定前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. Live preview brightness is stabilized. The histogram and warnings use the unsmoothed simulation. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
     "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
     "超廣角請換專用取景器。約 0.3 m 用最近刻度（英文手冊 0.6 m，繁中版 0.5 m），一般用 ∞。中間距離未校準。|Use the accessory finder for Ultra Wide. At 0.3 m use the closest mark (English manual 0.6 m, Traditional Chinese 0.5 m). Normally use infinity. Intermediate distances are uncalibrated.",
     "Safari 分享 → 加入主畫面 → 以網頁 App 開啟。相片留在本機，停止取景會回到示範。|Safari → Share → Add to Home Screen → Open as Web App. Photos stay local. Stopping the camera restores the demo.",
@@ -318,7 +319,7 @@ function buildMap(p, o) {
     }
   return { map, gain, radius };
 }
-const images = previews.map(() => out.createImageData(W, H));
+const images = previews.map(() => screenCtx.createImageData(W, H));
 for (const image of images)
   for (let i = 3; i < image.data.length; i += 4) image.data[i] = 255;
 const tables = [0.5, 1, 2].map((m) =>
@@ -339,6 +340,44 @@ function scheduleFrame(token) {
     cancelFrame = () => cancelAnimationFrame(id);
   }
 }
+// Compare the same 48 regions across frames. Correct coherent exposure
+// changes only, without blending moving objects or modifying the meter.
+let previousTiles = null, filteredLevel = 0, levelTime = 0;
+function previewGain(src, now, reset) {
+  const tiles = new Float32Array(48);
+  let total = 0;
+  for (let j = 0; j < 48; j++) {
+    for (let i = 0; i < 64; i++) {
+      const px = Math.floor(((j % 8) + ((i % 8) + 0.5) / 8) * W / 8);
+      const py = Math.floor(((j >> 3) + ((i >> 3) + 0.5) / 8) * H / 6);
+      const t = (py * W + px) * 4;
+      tiles[j] += (src[t] * 54 + src[t + 1] * 183 + src[t + 2] * 19) / 16384;
+    }
+    total += tiles[j];
+  }
+  const level = total / 48;
+  const dt = now - levelTime;
+  const prior = previousTiles;
+  previousTiles = tiles;
+  levelTime = now;
+  if (reset || !prior || dt <= 0 || dt > 400 || level < 12) {
+    filteredLevel = level;
+    return 1;
+  }
+  let priorLevel = 0;
+  for (const tile of prior) priorLevel += tile / 48;
+  const ratio = level / Math.max(1, priorLevel);
+  let consistent = 0;
+  for (let i = 0; i < tiles.length; i++)
+    if (Math.abs(tiles[i] - prior[i] * ratio) < 10 + tiles[i] * 0.08)
+      consistent++;
+  if (consistent < 34 || ratio < 0.55 || ratio > 1.8) {
+    filteredLevel = level;
+    return 1;
+  }
+  filteredLevel += (level - filteredLevel) * (1 - Math.exp(-dt / 200));
+  return Math.max(0.75, Math.min(1.33, filteredLevel / level));
+}
 let lastPaint = -Infinity, lastAnalysis = -Infinity;
 function draw(now = performance.now()) {
   if (scene === video && video.readyState < 2) return;
@@ -356,7 +395,7 @@ function draw(now = performance.now()) {
     h * scale,
   );
   const live = scene === video;
-  const smoothLight = live && !dirty && now - lastPaint < 150;
+  const resetLight = dirty;
   const analyze = !live || dirty || now - lastAnalysis >= 120;
   if (live) lastPaint = now;
   if (dirty) {
@@ -365,6 +404,7 @@ function draw(now = performance.now()) {
   }
   const { map, gain, radius } = mapping,
     src = raw.getImageData(0, 0, W, H).data;
+  const correction = live ? previewGain(src, now, resetLight) : 1;
   let sum = 0,
     hi = 0,
     lo = 0,
@@ -418,16 +458,14 @@ function draw(now = performance.now()) {
           10
         : src[t];
       const val = Math.round(rgb * gain[k]);
-      // Meter unfiltered pixels. Dampen only minor live-preview changes.
+      const display = Math.round(rgb * gain[k] * correction);
       if (analyze) {
+        luminance += tables[active][val] * weights[ch];
         for (let f = 0; f < 3; f++)
-          if (f !== active) images[f].data[i + ch] = tables[f][val];
+          images[f].data[i + ch] = tables[f][display];
+      } else {
+        a[i + ch] = tables[active][display];
       }
-      const value = tables[active][val];
-      luminance += value * weights[ch];
-      const previous = a[i + ch];
-      a[i + ch] = smoothLight && Math.abs(value - previous) <= 12 && Math.abs(value - previous) > 1
-        ? (value + previous) / 2 : value;
     }
     if (!analyze) continue;
     const L = luminance >> 8;
@@ -435,8 +473,9 @@ function draw(now = performance.now()) {
     hot += L >= 245;
     cold += L <= 18;
   }
-  out.putImageData(images[active], 0, 0);
-  screenCtx.drawImage(out.canvas, 0, 0, 792, 496);
+  // Never reuse a staging canvas between EVs. Each visible canvas
+  // receives its own RGBA data directly, scaled by CSS for display.
+  screenCtx.putImageData(images[active], 0, 0);
   if (!analyze) return;
   lastAnalysis = now;
   const n = map.length;
@@ -449,8 +488,7 @@ function draw(now = performance.now()) {
     d,
   );
   images.forEach((im, i) => {
-    out.putImageData(im, 0, 0);
-    previews[i].drawImage(out.canvas, 0, 0, 198, 124);
+    previews[i].putImageData(im, 0, 0);
   });
   hist.clearRect(0, 0, 256, 90);
   const max = Math.sqrt(Math.max(...bins));

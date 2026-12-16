@@ -1,4 +1,4 @@
-const version = "lomo-wide-v2";
+const version = "lomo-wide-v3";
 self.addEventListener("install", (event) =>
   event.waitUntil(
     caches
@@ -15,8 +15,8 @@ self.addEventListener("install", (event) =>
           "192.png",
           "512.png",
           "manifest.webmanifest",
-        ]),
-      ),
+        ].map((path) => new Request(path, { cache: "reload" }))),
+      ).then(() => self.skipWaiting()),
   ),
 );
 self.addEventListener("activate", (event) =>
@@ -29,7 +29,7 @@ self.addEventListener("activate", (event) =>
             .filter((k) => k.startsWith("lomo-wide-") && k !== version)
             .map((k) => caches.delete(k)),
         ),
-      ),
+      ).then(() => self.clients.claim()),
   ),
 );
 self.addEventListener("fetch", (event) => {
