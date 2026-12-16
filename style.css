@@ -431,3 +431,19 @@ summary { padding: 13px 0; cursor: pointer; color: var(--accent); }
 #recipe { line-height: 1.7; }
 
 #shoot[hidden], #aim[hidden] { display: none; }
+
+#exposureBox { background:#202425; border-radius:16px; padding:12px; margin:12px 0; }
+#exposureBox .tabs { background:#141718; }
+#exposureBox select { min-width:0; max-width:74%; }
+#exposureBox input[type=number] { font-size:16px; width:90px; padding:6px; }
+#exposureBox input[type=range] { width:100%; }
+#exposureText { display:block; font: bold 14px monospace; margin-top:12px; color:var(--accent); }
+#exposureBox p { font-size:13px; line-height:1.5; color:#d6d9d9; }
+#exposureBox label { font-size:14px; }
+#exposureBox summary { font-size:13px; padding-bottom:4px; }
+#bias { color:var(--accent); }
+#compare[hidden], #manualLight[hidden], #bulbLine[hidden] {display:none}
+
+#reference { margin: 0 0 16px; }
+#referenceFile { width:100%; margin:12px 0; }
+#referenceImg { width:100%; max-height:40dvh; object-fit:contain; }
