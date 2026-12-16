@@ -4,7 +4,6 @@ const profiles = [
     min: 0.6,
     edge: 0,
     falloff: 0.08,
-    zone: 0.2,
     ring: (d) => (d < 0.9 ? 0 : d <= 2 ? 1 : 2),
     focus: [0.6, 1.5, Infinity],
     scale: 1,
@@ -14,7 +13,6 @@ const profiles = [
     min: 0.3,
     edge: 0.1,
     falloff: 0.32,
-    zone: 0.27,
     ring: (d) => (d <= 0.4 ? 0 : 2),
     focus: [0.3, 0.75, Infinity],
     scale: 0.46,
@@ -25,14 +23,18 @@ function optics(lens, d, ring, phone, aspect) {
   const p = profiles[lens],
     selected = p.ring(d);
   const error = Math.abs(1 / d - 1 / p.focus[ring]) * p.scale;
-  const crop = (p.mm / phone) * Math.min(1, aspect / (99 / 62));
+  // Match the film's diagonal after fitting the source to its aspect.
+  // If 21 mm exceeds the source, preserve the relative framing of the pair.
+  const film = 99 / 62;
+  const fit = Math.hypot(film, 1) / Math.hypot(aspect, 1) * Math.min(1, aspect / film);
+  const wideCrop = profiles[1].mm / phone * fit;
   return {
     selected,
     tooClose: d < p.min,
     blur: Math.min(7, Math.max(0, error - 0.26) * 6),
     peripheral: Math.min(4, (3 * p.scale) / d),
-    zoom: Math.max(1, crop),
-    limited: crop < 0.99,
+    zoom: Math.max(1, wideCrop) * (p.mm / profiles[1].mm),
+    limited: wideCrop < 0.999,
   };
 }
 function assess(avg, center, rim, hi, lo, d) {
