@@ -69,7 +69,7 @@ function refresh() {
       b.setAttribute("aria-pressed", String(i === index)),
     );
   $("guides").hidden = !$("safe").checked;
-  $("guides").style.inset = "19% " + profiles[lens].zone * 100 + "%";
+  $("guides").style.inset = "19% 20%";
   $("target").style.left = x * 100 + "%";
   $("target").style.top = y * 100 + "%";
   $("camera").lastChild.textContent = stream
@@ -81,7 +81,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v3|LIVE · v3")
+        ? tr("即時 · v4|LIVE · v4")
         : tr("相片|PHOTO"),
   );
   set(
@@ -192,6 +192,7 @@ async function start(id) {
   notice = "正在開啟相機…|Opening camera…";
   refresh();
   try {
+    $("shoot").disabled = true;
     const camera = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
@@ -330,7 +331,7 @@ function scheduleFrame(token) {
   function next(now) {
     if (token !== request || scene !== video) return;
     scheduleFrame(token);
-    if (now - lastPaint >= 30) draw(now);
+    if (!$("print").open && now - lastPaint >= 30) draw(now);
   }
   if (video.requestVideoFrameCallback && video.cancelVideoFrameCallback) {
     const id = video.requestVideoFrameCallback(next);
@@ -380,12 +381,19 @@ function previewGain(src, now, reset) {
 }
 let lastPaint = -Infinity, lastAnalysis = -Infinity;
 function draw(now = performance.now()) {
-  if (scene === video && video.readyState < 2) return;
+  if (scene === video && (video.readyState < 2 || !video.videoWidth || !video.videoHeight)) {
+    $("shoot").disabled = true;
+    return;
+  }
   const w = scene.videoWidth || scene.width,
     h = scene.videoHeight || scene.height;
   if (!w || !h) return;
   const p = profiles[lens],
     o = optics(lens, d, ring, scene === demo ? 21 : phone, w / h);
+  set("coverage", o.limited
+    ? tr("相對取景 · 手機視角不足，兩鏡按比例裁切。|Relative framing · Both views cropped to fit the phone.")
+    : tr("模擬取景 · 白框只供人像構圖參考。|Estimated view · White guides are for portraits."));
+  $("shoot").dataset.relative = String(o.limited);
   const scale = Math.max(W / w, H / h) * o.zoom;
   raw.drawImage(
     scene,
@@ -476,6 +484,7 @@ function draw(now = performance.now()) {
   // Never reuse a staging canvas between EVs. Each visible canvas
   // receives its own RGBA data directly, scaled by CSS for display.
   screenCtx.putImageData(images[active], 0, 0);
+  $("shoot").disabled = false;
   if (!analyze) return;
   lastAnalysis = now;
   const n = map.length;
@@ -554,7 +563,7 @@ function explain(o, hot, cold) {
   if (o.limited)
     w.push(
       tr(
-        "視角不足，請橫置或選更廣鏡頭。|Partial view. Rotate or select a wider camera.",
+        "要更接近實際視角，請橫置手機，選用更廣鏡頭並核對焦距。|For a closer match, rotate to landscape, select a wider phone lens and check its focal length.",
       ),
     );
   if (flash && d < 0.9)
@@ -585,6 +594,47 @@ function explain(o, hot, cold) {
     );
   }
 }
+// 6 pixels/mm: WIDE paper 108 x 86, exposed area 99 x 62.
+// Tone curve and grain are illustrative, not a calibrated film profile.
+function instantPrint(frame) {
+  const paper = document.createElement("canvas");
+  paper.width = 648;
+  paper.height = 516;
+  const c = paper.getContext("2d");
+  c.fillStyle = "#faf9f3";
+  c.fillRect(0, 0, paper.width, paper.height);
+  const photo = c.createImageData(W, H);
+  const src = frame.data, dst = photo.data;
+  for (let i = 0; i < src.length; i += 4) {
+    const lum = (src[i] * 54 + src[i+1] * 183 + src[i+2] * 19) / 256;
+    const grain = (Math.random() + Math.random() - 1) * 6;
+    for (let ch = 0; ch < 3; ch++) {
+      const v = (lum + (src[i+ch] - lum) * 0.92) / 255;
+      const tone = v + 0.32 * v * (1 - v) * (2 * v - 1);
+      const tint = ch === 0 ? 6 * v : ch === 1 ? 2 : 5 - 9 * v;
+      dst[i+ch] = 10 + 232 * tone + tint + grain;
+    }
+    dst[i+3] = 255;
+  }
+  c.putImageData(photo, 27, 27);
+  return paper.toDataURL("image/png");
+}
+$("shoot").onclick = () => {
+  const url = instantPrint(images[ev + 1]);
+  $("result").src = url;
+  $("savePrint").href = url;
+  $("savePrint").download = "Lomo-Wide-" + Date.now() + ".png";
+  set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent + " · " + d + " m");
+  set("printNote", ($("shoot").dataset.relative === "true"
+    ? tr("相對取景。|Relative framing. ") : "") +
+    tr("色調、顆粒同補光只係模擬。可長按圖片儲存。|Simulated color, grain and flash. Touch and hold to save."));
+  $("print").showModal();
+};
+$("again").onclick = () => $("print").close();
+$("print").onclose = () => {
+  $("result").removeAttribute("src");
+  $("savePrint").removeAttribute("href");
+};
 language();
 if ("serviceWorker" in navigator && location.protocol !== "file:")
   navigator.serviceWorker.register("./sw.js").catch(() => {

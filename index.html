@@ -36,6 +36,8 @@
         ></canvas>
         <span id="reading"></span>
       </div>
+      <button id="shoot" data-t="試拍即影即有|Try instant film"></button>
+      <p id="coverage"></p>
       <div class="toolbar">
         <button id="camera">
           <svg viewBox="0 0 24 24">
@@ -131,6 +133,17 @@
       </footer>
     </section>
   </main>
+  <dialog id="print" aria-labelledby="printTitle">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2 id="printTitle" data-t="試拍成品|Instant print"></h2>
+    <img id="result" alt="Instax Wide simulation" />
+    <strong id="recipe"></strong>
+    <p id="printNote"></p>
+    <div class="toolbar">
+      <button id="again" data-t="再試拍|Retake"></button>
+      <a id="savePrint" download="Lomo-Wide.png" data-t="下載相片|Download"></a>
+    </div>
+  </dialog>
   <dialog id="panel">
     <form method="dialog"><button aria-label="Close">×</button></form>
     <div id="prefs">
@@ -147,7 +160,7 @@
       ></p>
       <label
         ><input id="safe" type="checkbox" checked />
-        <span data-t="人像安全區|Portrait safe area"></span
+        <span data-t="白框 · 人像建議區|White guides · Portrait area"></span
       ></label>
       <label
         ><input id="blur" type="checkbox" checked />
