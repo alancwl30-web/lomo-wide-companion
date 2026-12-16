@@ -1,0 +1,514 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const video = document.querySelector("video"),
+  demo = landscape();
+const W = 594,
+  H = 372,
+  buffer = () =>
+    Object.assign(document.createElement("canvas"), { width: W, height: H });
+const raw = buffer().getContext("2d", { willReadFrequently: true }),
+  out = buffer().getContext("2d");
+const screenCtx = $("screen").getContext("2d"),
+  hist = $("hist").getContext("2d");
+const previews = [...document.querySelectorAll("#strip canvas")].map((c) => {
+  c.width = 198;
+  c.height = 124;
+  return c.getContext("2d");
+});
+let en = false,
+  lens = 0,
+  d = 1.5,
+  ring = 1,
+  ev = 0,
+  flash = false,
+  x = 0.5,
+  y = 0.5,
+  phone = 24;
+let scene = demo,
+  stream = null,
+  timer,
+  request = 0,
+  notice = "",
+  advice,
+  dirty = true;
+const tr = (s) => s.split("|")[+en] || s.split("|")[0];
+const set = (id, value) => {
+  if ($(id).textContent !== value) $(id).textContent = value;
+};
+const groups = {
+  lenses: (i) => {
+    lens = i;
+    ring = profiles[lens].ring(d);
+    center();
+  },
+  strip: (i) => (ev = i - 1),
+  ring: (i) => (ring = i),
+  flash: (i) => (flash = !!i),
+};
+function center() {
+  x = y = 0.5;
+}
+for (const [id, fn] of Object.entries(groups)) {
+  Array.from($(id).children).forEach(
+    (b, i) =>
+      (b.onclick = () => {
+        fn(i);
+        refresh();
+      }),
+  );
+}
+function refresh() {
+  for (const [id, index] of Object.entries({
+    lenses: lens,
+    ring,
+    strip: ev + 1,
+    flash: +flash,
+  }))
+    Array.from($(id).children).forEach((b, i) =>
+      b.setAttribute("aria-pressed", String(i === index)),
+    );
+  $("guides").hidden = !$("safe").checked;
+  $("guides").style.inset = "19% " + profiles[lens].zone * 100 + "%";
+  $("target").style.left = x * 100 + "%";
+  $("target").style.top = y * 100 + "%";
+  $("camera").lastChild.textContent = stream
+    ? tr("停止取景|Stop camera")
+    : tr("開啟相機|Start camera");
+  set("message", tr(notice));
+  set(
+    "source",
+    scene === demo
+      ? tr("示範|DEMO")
+      : scene === video
+        ? tr("即時|LIVE")
+        : tr("相片|PHOTO"),
+  );
+  set(
+    "reading",
+    ["−1", "0", "+1"][ev + 1] + " EV  " + (flash ? "⚡ ON" : "⚡ OFF"),
+  );
+  dirty = true;
+  draw();
+}
+function language() {
+  document.documentElement.lang = en ? "en" : "zh-HK";
+  set("language", en ? "繁中" : "EN");
+  document
+    .querySelectorAll("[data-t]")
+    .forEach((el) => (el.textContent = tr(el.dataset.t)));
+  $("import").ariaLabel = tr("選擇相片|Choose photo");
+  $("setup").ariaLabel = tr("取景設定|Viewfinder settings");
+  $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
+  const notes = [
+    "先選 Lomo 鏡頭，輸入距離，點一下主體，再比較三張相。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Pick a Lomo lens, enter distance and tap the subject. Compare the three frames. Apply changes only here. Set the camera by hand. Flash defaults to ON at power-up.",
+    "右下顯示預覽設定。左下直方圖由暗到光，反映所選模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. The histogram runs from shadows to highlights for the selected preview. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
+    "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
+    "超廣角請換專用取景器。約 0.3 m 用最近刻度（英文手冊 0.6 m，繁中版 0.5 m），一般用 ∞。中間距離未校準。|Use the accessory finder for Ultra Wide. At 0.3 m use the closest mark (English manual 0.6 m, Traditional Chinese 0.5 m). Normally use infinity. Intermediate distances are uncalibrated.",
+    "Safari 分享 → 加入主畫面 → 以網頁 App 開啟。相片留在本機，停止取景會回到示範。|Safari → Share → Add to Home Screen → Open as Web App. Photos stay local. Stopping the camera restores the demo.",
+  ];
+  $("notes").replaceChildren(
+    ...notes.map((s) =>
+      Object.assign(document.createElement("p"), { textContent: tr(s) }),
+    ),
+  );
+  refresh();
+}
+$("language").onclick = () => {
+  en = !en;
+  language();
+};
+for (const b of ["info", "setup"])
+  $(b).onclick = () => {
+    $("prefs").hidden = b === "info";
+    $("help").hidden = b !== "info";
+    $("panel").showModal();
+  };
+$("finder").onclick = (e) => {
+  const r = $("finder").getBoundingClientRect();
+  x = (e.clientX - r.left) / r.width;
+  y = (e.clientY - r.top) / r.height;
+  refresh();
+};
+$("meters").oninput = () => {
+  const v = $("meters").valueAsNumber;
+  if (v >= 0.1 && v <= 999) {
+    d = v;
+    $("range").value = d * 10;
+    refresh();
+  }
+};
+$("meters").onchange = () => ($("meters").value = d);
+$("range").oninput = () => {
+  $("meters").value = d = $("range").value / 10;
+  refresh();
+};
+$("apply").onclick = () => {
+  ring = profiles[lens].ring(d);
+  flash = advice.flash;
+  ev = advice.ev;
+  refresh();
+};
+$("device").add(new Option("", ""));
+for (const v of [12, 13, 14, 18, 21, 23, 24, 26, 28, 35, 48, 52, 77, 120])
+  $("mm").add(new Option(v + " mm", v));
+$("mm").value = phone;
+$("mm").onchange = () => {
+  phone = +$("mm").value;
+  center();
+  refresh();
+};
+$("device").onchange = () => {
+  const id = $("device").value;
+  $("panel").close();
+  start(id);
+};
+$("safe").onchange = $("blur").onchange = refresh;
+function stop() {
+  request++;
+  clearInterval(timer);
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+  video.srcObject = null;
+  scene = demo;
+  notice = "";
+  center();
+}
+$("reset").onclick = () => {
+  stop();
+  $("panel").close();
+  refresh();
+};
+$("camera").onclick = () => {
+  if (stream) {
+    stop();
+    refresh();
+  } else start("");
+};
+async function start(id) {
+  stop();
+  const token = request;
+  notice = "正在開啟相機…|Opening camera…";
+  refresh();
+  try {
+    const camera = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        ...(id
+          ? { deviceId: { exact: id } }
+          : { facingMode: { ideal: "environment" } }),
+        width: { ideal: 1280 },
+        height: { ideal: 960 },
+      },
+    });
+    if (token !== request) {
+      camera.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    stream = camera;
+    video.srcObject = camera;
+    await video.play();
+    if (token !== request) return;
+    scene = video;
+    notice =
+      "請在取景設定核對手機焦距。|Verify phone focal length in settings.";
+    const track = camera.getVideoTracks()[0];
+    if (track.getSettings().facingMode === "user")
+      notice =
+        "目前使用前鏡，請手動選後鏡。|Front camera active. Select a rear camera.";
+    track.onended = () => {
+      if (token === request) {
+        stop();
+        refresh();
+      }
+    };
+    refresh();
+    timer = setInterval(draw, 100);
+    const list = await navigator.mediaDevices
+      .enumerateDevices()
+      .catch(() => []);
+    if (token !== request) return;
+    $("device").length = 1;
+    for (const item of list.filter(
+      (i) => i.kind === "videoinput" && i.deviceId,
+    )) {
+      $("device").add(
+        new Option(item.label || "Camera " + $("device").length, item.deviceId),
+      );
+    }
+    $("device").value = track.getSettings().deviceId || "";
+    if ($("device").selectedIndex < 0) $("device").selectedIndex = 0;
+  } catch (err) {
+    if (token !== request) return;
+    if (id && err.name !== "NotAllowedError") return start("");
+    stop();
+    notice =
+      "未能開啟相機。請用 HTTPS、允許相機權限，或選用相片。|Camera unavailable. Use HTTPS, allow camera access or choose a photo.";
+    refresh();
+  }
+}
+window.addEventListener("pagehide", () => {
+  stop();
+  refresh();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && stream) {
+    stop();
+    refresh();
+  }
+});
+$("import").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";
+  stop();
+  const token = request;
+  const img = new Image(),
+    url = URL.createObjectURL(file);
+  try {
+    img.src = url;
+    await img.decode();
+    if (token !== request) return;
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    scene = buffer();
+    scene.width = Math.max(1, img.width * scale);
+    scene.height = Math.max(1, img.height * scale);
+    scene.getContext("2d").drawImage(img, 0, 0, scene.width, scene.height);
+    notice =
+      "相片模式 · 請手動核對來源焦距。|Photo mode · Check source focal length.";
+  } catch {
+    if (token === request) notice = "相片無法讀取|Could not read photo";
+  } finally {
+    URL.revokeObjectURL(url);
+    refresh();
+  }
+};
+// Precompute radial mapping, subject mask and inverse square fill on control changes.
+let mapping;
+function buildMap(p, o) {
+  const map = new Int32Array(W * H),
+    gain = new Float32Array(W * H),
+    radius = new Uint8Array(W * H);
+  for (let j = 0, k = 0; j < H; j++)
+    for (let i = 0; i < W; i++, k++) {
+      const u = i / W,
+        v = j / H,
+        a = u - 0.5,
+        b = v - 0.5,
+        r = 2 * (a * a + b * b);
+      const warp = 1 + p.edge * (r - 1);
+      map[k] =
+        4 *
+        (Math.round(a * warp * W + W / 2) +
+          W * Math.round(b * warp * H + H / 2));
+      const dist = ((u - x) * 1.6) ** 2 + (v - y) ** 2;
+      const mix = Math.min(1, Math.max(0, (dist - 0.025) * 5));
+      radius[k] = $("blur").checked
+        ? Math.round(o.blur * (1 - mix) + o.peripheral * mix)
+        : 0;
+      gain[k] =
+        ((1 - r * r * p.falloff) *
+          (1 +
+            (flash
+              ? Math.min(6, 2.1 / (d * d)) *
+                Math.exp(-dist * 5 - r * (lens ? 3 : 1))
+              : 0))) **
+        (1 / 2.2);
+    }
+  return { map, gain, radius };
+}
+const images = previews.map(() => out.createImageData(W, H));
+const tables = [0.5, 1, 2].map((m) =>
+  Uint8ClampedArray.from({ length: 2048 }, (_, i) => i * m ** (1 / 2.2)),
+);
+function draw() {
+  if (scene === video && video.readyState < 2) return;
+  const w = scene.videoWidth || scene.width,
+    h = scene.videoHeight || scene.height;
+  const p = profiles[lens],
+    o = optics(lens, d, ring, scene === demo ? 21 : phone, w / h);
+  const scale = Math.max(W / w, H / h) * o.zoom;
+  raw.drawImage(
+    scene,
+    (W - w * scale) / 2,
+    (H - h * scale) / 2,
+    w * scale,
+    h * scale,
+  );
+  if (dirty) {
+    mapping = buildMap(p, o);
+    dirty = false;
+  }
+  const { map, gain, radius } = mapping,
+    src = raw.getImageData(0, 0, W, H).data;
+  let sum = 0,
+    hi = 0,
+    lo = 0,
+    mid = 0,
+    count = 0,
+    hot = 0,
+    cold = 0;
+  const bins = new Uint32Array(64);
+  for (let k = 0; k < map.length; k++) {
+    const pos = map[k],
+      i = k * 4,
+      r = radius[k],
+      delta = r * 4,
+      dy = delta * W;
+    const light =
+      0.2126 * src[pos] + 0.7152 * src[pos + 1] + 0.0722 * src[pos + 2];
+    sum += light;
+    hi += light >= 245;
+    lo += light <= 18;
+    if (
+      Math.abs((k % W) - x * W) < W * 0.12 &&
+      Math.abs(Math.floor(k / W) - y * H) < H * 0.18
+    ) {
+      mid += light;
+      count++;
+    }
+    const smooth =
+      r &&
+      pos > dy + delta &&
+      pos < src.length - dy - delta - 4 &&
+      pos % (W * 4) >= delta &&
+      pos % (W * 4) < W * 4 - delta;
+    for (let ch = 0; ch < 3; ch++) {
+      const t = pos + ch;
+      const rgb = smooth
+        ? (src[t] * 2 +
+            src[t - delta] +
+            src[t + delta] +
+            src[t + dy] +
+            src[t - dy] +
+            src[t + dy + delta] +
+            src[t - dy - delta] +
+            src[t + dy - delta] +
+            src[t - dy + delta]) /
+          10
+        : src[t];
+      const val = Math.round(rgb * gain[k]);
+      for (let f = 0; f < 3; f++) images[f].data[i + ch] = tables[f][val];
+    }
+    for (let f = 0; f < 3; f++) images[f].data[i + 3] = 255;
+    const a = images[ev + 1].data,
+      L = (a[i] * 54 + a[i + 1] * 183 + a[i + 2] * 19) >> 8;
+    bins[L >> 2]++;
+    hot += L >= 245;
+    cold += L <= 18;
+  }
+  const n = map.length;
+  advice = assess(
+    sum / n,
+    mid / count,
+    (sum - mid) / (n - count),
+    hi / n,
+    lo / n,
+    d,
+  );
+  images.forEach((im, i) => {
+    out.putImageData(im, 0, 0);
+    previews[i].drawImage(out.canvas, 0, 0, 198, 124);
+    if (i === ev + 1) screenCtx.drawImage(out.canvas, 0, 0, 792, 496);
+  });
+  hist.clearRect(0, 0, 256, 90);
+  const max = Math.sqrt(Math.max(...bins));
+  bins.forEach((b, i) => {
+    hist.fillStyle = i < 5 || i > 60 ? "#ffb459" : "#ffffffda";
+    hist.fillRect(i * 4, 86, 4, (-80 * Math.sqrt(b)) / max);
+  });
+  explain(o, hot / n, cold / n);
+}
+function explain(o, hot, cold) {
+  const a = advice,
+    w = [];
+  const label = ["0.6 m", "1–2 m", "∞"][o.selected];
+  set(
+    "suggest",
+    "Auto · " +
+      ["−1", "0", "+1"][a.ev + 1] +
+      " EV · ⚡ " +
+      (a.flash ? "ON" : "OFF") +
+      " · " +
+      label,
+  );
+  set(
+    "why",
+    tr(
+      a.back
+        ? "主體較背景暗，試補光或改變拍攝方向。|Backlit subject. Try fill flash or change angle."
+        : a.bright
+          ? "亮部較多，留意高光細節。|Bright scene. Watch highlight detail."
+          : a.dark
+            ? "暗部較多，穩定機身以免手震。|Shadow-heavy scene. Hold steady."
+            : a.flash
+              ? "主體偏暗，試用閃光燈補光。|Subject looks dark. Try fill flash."
+              : "畫面光暗較均衡，先試 0 EV。|Balanced tones. Start at 0 EV.",
+    ),
+  );
+  set(
+    "focusNote",
+    o.tooClose ? tr("超出範圍|Too close") : tr("建議 |Suggested ") + label,
+  );
+  if (o.tooClose)
+    w.push(
+      tr("太近，請退至至少 |Step back to at least ") +
+        profiles[lens].min +
+        " m",
+    );
+  else if (ring !== o.selected)
+    w.push(tr("有失焦風險，建議轉到 |Focus risk. Set ring to ") + label);
+  if (d < 1)
+    w.push(
+      tr(
+        "近拍有視差，主體四周請預留空間。|Close-range parallax. Leave room around the subject.",
+      ),
+    );
+  if (lens)
+    w.push(
+      tr(
+        "換上超廣角取景器，人面盡量留在中央。|Fit the wide finder. Keep faces near the center.",
+      ),
+    );
+  if (lens && d > 0.4 && d < 1)
+    w.push(tr("中間距離對焦未校準。|Intermediate focus is uncalibrated."));
+  if (o.limited)
+    w.push(
+      tr(
+        "視角不足，請橫置或選更廣鏡頭。|Partial view. Rotate or select a wider camera.",
+      ),
+    );
+  if (flash && d < 0.9)
+    w.push(tr("近距離補光可能過曝。|Close flash may overexpose."));
+  if (flash && d > 3)
+    w.push(tr("主體較遠，閃燈可能照唔到。|Subject may be beyond flash reach."));
+  if (flash && (lens || Math.abs(x - 0.5) > 0.28))
+    w.push(tr("閃燈未必覆蓋畫面邊緣。|Flash may miss the edges."));
+  if (hot > 0.085)
+    w.push(
+      tr("預覽過曝風險 · 高光 |Overexposure risk · highlights ") +
+        Math.round(hot * 100) +
+        "%",
+    );
+  if (cold > 0.18)
+    w.push(
+      tr("預覽曝光不足風險 · 陰影 |Underexposure risk · shadows ") +
+        Math.round(cold * 100) +
+        "%",
+    );
+  const key = w.join(" ");
+  if ($("alerts").dataset.key !== key) {
+    $("alerts").dataset.key = key;
+    $("alerts").replaceChildren(
+      ...w.map((t) =>
+        Object.assign(document.createElement("div"), { textContent: t }),
+      ),
+    );
+  }
+}
+language();
+if ("serviceWorker" in navigator && location.protocol !== "file:")
+  navigator.serviceWorker.register("./sw.js").catch(() => {
+    notice = "離線儲存未啟用|Offline cache unavailable";
+    set("message", tr(notice));
+  });

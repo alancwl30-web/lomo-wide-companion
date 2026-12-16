@@ -1,0 +1,17 @@
+const assert = require("node:assert/strict");
+const { assess, optics } = require("../model.js");
+assert.equal(optics(0, 0.5, 0, 24, 1.6).tooClose, true);
+assert.equal(optics(1, 0.3, 0, 13, 1.6).tooClose, false);
+assert.equal(optics(1, 0.3, 0, 13, 1.6).selected, 0);
+assert.equal(optics(1, 1.5, 0, 24, 1.6).selected, 2);
+assert.equal(optics(0, 1.5, 0, 24, 1.6).selected, 1);
+assert.equal(optics(0, 4, 0, 24, 1.6).selected, 2);
+assert.ok(optics(0, 4, 0, 24, 1.6).blur > 0);
+assert.equal(optics(1, 4, 0, 24, 1.6).limited, true);
+assert.equal(optics(1, 4, 0, 13, 1.6).limited, false);
+assert.equal(assess(200, 195, 200, 0.3, 0, 1).ev, -1);
+assert.equal(assess(25, 25, 25, 0, 0.4, 5).ev, 1);
+assert.equal(assess(150, 55, 164, 0.1, 0.05, 1.5).flash, true);
+assert.equal(assess(150, 55, 164, 0.1, 0.05, 0.3).flash, false);
+assert.equal(assess(150, 55, 164, 0.1, 0.05, 1).back, true);
+console.log("14 checks passed");
