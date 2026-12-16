@@ -36,10 +36,121 @@ const tr = (s) => s.split("|")[+en] || s.split("|")[0];
 const set = (id, value) => {
   if ($(id).textContent !== value) $(id).textContent = value;
 };
+let mode = "auto", known = false, polling = -Infinity, samples = [];
+let groundValue = null, aimTimer, aimToken = 0;
+function focusEstimate(settings) {
+  const value = settings.focusDistance;
+  return settings.focusMode === "continuous" && Number.isFinite(value) &&
+    value >= 0.1 && value <= 999 ? value : null;
+}
+function syncDistance(now) {
+  if (mode === "auto" && scene === video && now - polling > 350) {
+    polling = now;
+    const value = focusEstimate(stream?.getVideoTracks()[0]?.getSettings?.() || {});
+    if (value === null) {
+      samples = [];
+      if (known) dirty = true;
+      known = false;
+    } else {
+      samples.push(value);
+      if (samples.length > 3) samples.shift();
+      if (samples.length === 3) {
+        const sorted = [...samples].sort((a,b) => a-b);
+        const next = Math.round(sorted[1] * 10) / 10;
+        if (sorted[2] - sorted[0] > sorted[1] * 0.25) {
+          if (known) dirty = true;
+          known = false;
+        } else if (!known || Math.abs(d-next) > Math.max(0.06, 0.04*d)) {
+          known = true;
+          d = next;
+          dirty = true;
+        }
+      }
+    }
+  }
+  // Unknown depth: a reference plane for the chosen ring, never a measurement.
+  if (!known) d = (lens ? [0.3, 0.75, 5] : [0.6, 1.5, 5])[ring];
+  set("distanceState", known
+    ? (mode === "manual" ? tr("手動 |Manual ") : mode === "ground"
+      ? tr("已鎖定水平距離約 |Locked horizontal distance ≈ ")
+      : tr("手機對焦平面約 |Phone focus plane ≈ ")) + d + " m"
+    : tr("未有距離讀數 · 只按對焦環示意，未能判斷失焦。|No distance reading · Ring preview only. Focus cannot be verified."));
+}
+function clearDistance() {
+  mode = "auto";
+  known = false;
+  samples = [];
+  polling = -Infinity;
+  endAim();
+  set("groundStatus", "");
+}
+function groundDistance(beta, gamma, height) {
+  if (![beta, gamma, height].every(Number.isFinite) || height < 10 || height > 300) return null;
+  const down = Math.cos(beta * Math.PI / 180) * Math.cos(gamma * Math.PI / 180);
+  if (down < 0.16 || down > 0.998) return null;
+  return Math.round(height / 10 * Math.sqrt(1 - down * down) / down) / 10;
+}
+function orient(e) {
+  groundValue = groundDistance(e.beta, e.gamma, $("height").valueAsNumber);
+  if (groundValue < 0.1) groundValue = null;
+  $("lock").disabled = groundValue === null;
+  set("lock", groundValue === null ? tr("請調整角度|Adjust tilt") :
+    tr("鎖定約 |Lock ≈ ") + groundValue + " m");
+}
+function endAim() {
+  aimToken++;
+  clearTimeout(aimTimer);
+  window.removeEventListener("deviceorientation", orient);
+  $("finder").classList.remove("aiming");
+  $("aim").hidden = true;
+  $("shoot").hidden = false;
+  groundValue = null;
+}
+$("autoD").onclick = () => { clearDistance(); refresh(); };
+$("cancelAim").onclick = endAim;
+$("ground").onclick = async () => {
+  if (scene !== video || stream.getVideoTracks()[0].getSettings().facingMode === "user")
+    return set("groundStatus", tr("請先開啟後鏡。|Start the rear camera first."));
+  if (!$("height").checkValidity() || !$("height").value)
+    return set("groundStatus", tr("高度請填 10–300 cm。|Enter 10–300 cm."));
+  const id = ++aimToken;
+  try {
+    const sensor = window.DeviceOrientationEvent;
+    if (!sensor || (sensor.requestPermission && await sensor.requestPermission() !== "granted"))
+      throw Error();
+    if (id !== aimToken) return;
+    set("groundStatus", "");
+    $("aim").hidden = false;
+    $("shoot").hidden = true;
+    $("finder").classList.add("aiming");
+    orient({});
+    window.addEventListener("deviceorientation", orient);
+    $("finder").scrollIntoView({block:"start"});
+    aimTimer = setTimeout(() => {
+      if (groundValue === null) {
+        endAim();
+        set("groundStatus", tr("未收到有效角度，請向下瞄準再試。|No usable angle. Tilt down and retry."));
+        $("groundStatus").scrollIntoView({block:"center"});
+      }
+    }, 15000);
+  } catch {
+    endAim();
+    set("groundStatus", tr("未能取得方向感應器權限。|Orientation sensor unavailable or denied."));
+  }
+};
+$("lock").onclick = () => {
+  if (groundValue === null) return;
+  d = groundValue;
+  known = true;
+  mode = "ground";
+  endAim();
+  $("distanceOptions").open = false;
+  refresh();
+};
 const groups = {
   lenses: (i) => {
     lens = i;
-    ring = profiles[lens].ring(d);
+  
     center();
   },
   strip: (i) => (ev = i - 1),
@@ -81,7 +192,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v4|LIVE · v4")
+        ? tr("即時 · v5|LIVE · v5")
         : tr("相片|PHOTO"),
   );
   set(
@@ -101,7 +212,7 @@ function language() {
   $("setup").ariaLabel = tr("取景設定|Viewfinder settings");
   $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
   const notes = [
-    "先選 Lomo 鏡頭，輸入距離，點一下主體，再比較三張相。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Pick a Lomo lens, enter distance and tap the subject. Compare the three frames. Apply changes only here. Set the camera by hand. Flash defaults to ON at power-up.",
+    "先選 Lomo 鏡頭，輸入距離，點一下主體，再比較三張相。套用曝光不會改對焦環。手機對焦平面未必係主體距離。地面估距只計平地水平距離，移動後要重新估距。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Pick a Lomo lens, enter distance and tap the subject. Compare the three frames. Exposure suggestions leave the ring unchanged. Phone focus may miss the subject. Ground estimates are horizontal only. Measure again after moving. Set the camera by hand. Flash defaults to ON at power-up.",
     "右下顯示預覽設定。即時預覽會穩定光暗，直方圖及警示採用穩定前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. Live preview brightness is stabilized. The histogram and warnings use the unsmoothed simulation. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
     "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
     "超廣角請換專用取景器。約 0.3 m 用最近刻度（英文手冊 0.6 m，繁中版 0.5 m），一般用 ∞。中間距離未校準。|Use the accessory finder for Ultra Wide. At 0.3 m use the closest mark (English manual 0.6 m, Traditional Chinese 0.5 m). Normally use infinity. Intermediate distances are uncalibrated.",
@@ -133,6 +244,8 @@ $("finder").onclick = (e) => {
 $("meters").oninput = () => {
   const v = $("meters").valueAsNumber;
   if (v >= 0.1 && v <= 999) {
+    known = true;
+    mode = "manual";
     d = v;
     $("range").value = d * 10;
     refresh();
@@ -140,11 +253,13 @@ $("meters").oninput = () => {
 };
 $("meters").onchange = () => ($("meters").value = d);
 $("range").oninput = () => {
+  known = true;
+  mode = "manual";
   $("meters").value = d = $("range").value / 10;
   refresh();
 };
 $("apply").onclick = () => {
-  ring = profiles[lens].ring(d);
+
   flash = advice.flash;
   ev = advice.ev;
   refresh();
@@ -165,6 +280,7 @@ $("device").onchange = () => {
 };
 $("safe").onchange = $("blur").onchange = refresh;
 function stop() {
+  clearDistance();
   request++;
   cancelFrame?.();
   cancelFrame = null;
@@ -388,6 +504,7 @@ function draw(now = performance.now()) {
   const w = scene.videoWidth || scene.width,
     h = scene.videoHeight || scene.height;
   if (!w || !h) return;
+  syncDistance(now);
   const p = profiles[lens],
     o = optics(lens, d, ring, scene === demo ? 21 : phone, w / h);
   set("coverage", o.limited
@@ -494,7 +611,7 @@ function draw(now = performance.now()) {
     (sum - mid) / (n - count),
     hi / n,
     lo / n,
-    d,
+    known ? d : 1.5,
   );
   images.forEach((im, i) => {
     previews[i].putImageData(im, 0, 0);
@@ -517,8 +634,7 @@ function explain(o, hot, cold) {
       ["−1", "0", "+1"][a.ev + 1] +
       " EV · ⚡ " +
       (a.flash ? "ON" : "OFF") +
-      " · " +
-      label,
+      (known ? " · " + label : ""),
   );
   set(
     "why",
@@ -536,17 +652,17 @@ function explain(o, hot, cold) {
   );
   set(
     "focusNote",
-    o.tooClose ? tr("超出範圍|Too close") : tr("建議 |Suggested ") + label,
+    !known ? tr("自行選檔|Choose ring") : o.tooClose ? tr("超出範圍|Too close") : tr("建議 |Suggested ") + label,
   );
-  if (o.tooClose)
+  if (known && o.tooClose)
     w.push(
       tr("太近，請退至至少 |Step back to at least ") +
         profiles[lens].min +
         " m",
     );
-  else if (ring !== o.selected)
+  else if (known && ring !== o.selected)
     w.push(tr("有失焦風險，建議轉到 |Focus risk. Set ring to ") + label);
-  if (d < 1)
+  if (known && d < 1)
     w.push(
       tr(
         "近拍有視差，主體四周請預留空間。|Close-range parallax. Leave room around the subject.",
@@ -558,7 +674,7 @@ function explain(o, hot, cold) {
         "換上超廣角取景器，人面盡量留在中央。|Fit the wide finder. Keep faces near the center.",
       ),
     );
-  if (lens && d > 0.4 && d < 1)
+  if (known && lens && d > 0.4 && d < 1)
     w.push(tr("中間距離對焦未校準。|Intermediate focus is uncalibrated."));
   if (o.limited)
     w.push(
@@ -566,9 +682,9 @@ function explain(o, hot, cold) {
         "要更接近實際視角，請橫置手機，選用更廣鏡頭並核對焦距。|For a closer match, rotate to landscape, select a wider phone lens and check its focal length.",
       ),
     );
-  if (flash && d < 0.9)
+  if (known && flash && d < 0.9)
     w.push(tr("近距離補光可能過曝。|Close flash may overexpose."));
-  if (flash && d > 3)
+  if (known && flash && d > 3)
     w.push(tr("主體較遠，閃燈可能照唔到。|Subject may be beyond flash reach."));
   if (flash && (lens || Math.abs(x - 0.5) > 0.28))
     w.push(tr("閃燈未必覆蓋畫面邊緣。|Flash may miss the edges."));
@@ -596,7 +712,26 @@ function explain(o, hot, cold) {
 }
 // 6 pixels/mm: WIDE paper 108 x 86, exposed area 99 x 62.
 // Tone curve and grain are illustrative, not a calibrated film profile.
-function instantPrint(frame) {
+let look = 0, frozen = null, prints = [];
+// Integral image of bright areas for a soft, local halo.
+function filmLight(src) {
+  const stride = W + 1, sum = new Float32Array(stride * (H+1));
+  for (let j=0; j<H; j++) {
+    let row = 0;
+    for (let i=0; i<W; i++) {
+      const t = (j*W+i)*4;
+      row += Math.max(0, (src[t]*0.25 + src[t+1]*0.65 + src[t+2]*0.1 - 183)/72);
+      sum[(j+1)*stride+i+1] = sum[j*stride+i+1] + row;
+    }
+  }
+  return (u,v) => {
+    const left=Math.max(0,u-9), right=Math.min(W,u+10);
+    const top=Math.max(0,v-9), bottom=Math.min(H,v+10);
+    return (sum[bottom*stride+right] - sum[top*stride+right] -
+      sum[bottom*stride+left] + sum[top*stride+left]) / ((right-left)*(bottom-top));
+  };
+}
+function instantPrint(frame, style) {
   const paper = document.createElement("canvas");
   paper.width = 648;
   paper.height = 516;
@@ -605,8 +740,28 @@ function instantPrint(frame) {
   c.fillRect(0, 0, paper.width, paper.height);
   const photo = c.createImageData(W, H);
   const src = frame.data, dst = photo.data;
+  const light = style === 2 ? null : filmLight(src);
+  const warm = style === 1;
+  const shadows = warm ? [36,23,25] : [9,23,29];
+  const whites = warm ? [254,234,202] : [252,246,220];
   for (let i = 0; i < src.length; i += 4) {
     const lum = (src[i] * 54 + src[i+1] * 183 + src[i+2] * 19) / 256;
+    if (light) {
+      const u = (i/4)%W, v = Math.floor(i/4/W);
+      const r = ((u/W-0.5)**2+(v/H-0.5)**2)*2;
+      const shade = 1 - (warm ? 0.16 : 0.32)*r*r;
+      const glow = light(u,v)*(1-lum/255);
+      const grain = (Math.random()+Math.random()-1)*(warm ? 14 : 11);
+      for (let ch=0;ch<3;ch++) {
+        const color = (lum+(src[i+ch]-lum)*(warm ? 0.87 : 1.24))*shade;
+        const z = Math.min(1, Math.max(0, color/255));
+        const curve = z + (warm ? 0.52 : 0.94)*z*(1-z)*(2*z-1);
+        dst[i+ch] = shadows[ch]+(whites[ch]-shadows[ch])*curve +
+          glow*(ch===0 ? 64 : ch===1 ? 40 : 24)+grain;
+      }
+      dst[i+3]=255;
+      continue;
+    }
     const grain = (Math.random() + Math.random() - 1) * 6;
     for (let ch = 0; ch < 3; ch++) {
       const v = (lum + (src[i+ch] - lum) * 0.92) / 255;
@@ -619,12 +774,24 @@ function instantPrint(frame) {
   c.putImageData(photo, 27, 27);
   return paper.toDataURL("image/png");
 }
-$("shoot").onclick = () => {
-  const url = instantPrint(images[ev + 1]);
+function develop(index) {
+  if (!frozen) return;
+  look = index;
+  Array.from($("looks").children).forEach((b,i) =>
+    b.setAttribute("aria-pressed", String(i===look)));
+  const url = prints[look] ||= instantPrint(frozen, look);
   $("result").src = url;
   $("savePrint").href = url;
-  $("savePrint").download = "Lomo-Wide-" + Date.now() + ".png";
-  set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent + " · " + d + " m");
+  $("savePrint").download = "Lomo-Wide-" + ["Rich","Warm","Classic"][look] + "-" + Date.now() + ".png";
+}
+Array.from($("looks").children).forEach((b,i) => b.onclick = () => develop(i));
+$("shoot").onclick = () => {
+  frozen = { data: images[ev+1].data.slice() };
+  prints = [];
+  develop(look);
+  set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent +
+    tr(" · 對焦環 | · Ring ") + ["0.6 m","1–2 m","∞"][ring] +
+    (known ? " · ≈ " + d + " m" : tr(" · 未測距| · Unmeasured")));
   set("printNote", ($("shoot").dataset.relative === "true"
     ? tr("相對取景。|Relative framing. ") : "") +
     tr("色調、顆粒同補光只係模擬。可長按圖片儲存。|Simulated color, grain and flash. Touch and hold to save."));
@@ -632,6 +799,8 @@ $("shoot").onclick = () => {
 };
 $("again").onclick = () => $("print").close();
 $("print").onclose = () => {
+  frozen = null;
+  prints = [];
   $("result").removeAttribute("src");
   $("savePrint").removeAttribute("href");
 };
