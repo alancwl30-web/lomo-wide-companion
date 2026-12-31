@@ -149,11 +149,23 @@ $("lock").onclick = () => {
 };
 let program = 0, shot, meterAt = -Infinity, metered = null, settings = {};
 let exposureKey = "", factors, otherShot, otherFactors;
+// Subjective low-light response for Auto, separate from the shutter calculation.
+// Only attenuate ambient illumination. Fixed and Bulb already use absolute times.
+let lowStops = 0;
 function beamTable(s,bias) {
+  const ambient = s.ambient * 2 ** -lowStops;
   // Subtle cool fill in linear light. Ambient color remains unchanged.
   const tint = [0.96,1,1.09];
-  return Float32Array.from({length:768}, (_, i) =>
-    Math.pow((s.ambient + s.fill * (i % 256) / 255 * tint[i >> 8]) * 2 ** bias, 1/2.2));
+  const table = Float32Array.from({length:768}, (_, i) =>
+    Math.pow((ambient + s.fill * (i % 256) / 255 * tint[i >> 8]) * 2 ** bias, 1/2.2));
+  table.fade = Float32Array.from({length:256}, (_, i) =>
+    Math.min(1,lowStops/1.5) * ambient / (ambient + s.fill*i/255));
+  return table;
+}
+function printInput(value, gray, table, index) {
+  const fade = table.fade[index & 255];
+  const shadow = Math.max(0,1-gray/160);
+  return (value + (gray-value)*0.24*fade) * (1-0.24*shadow*fade) * table[index];
 }
 const modeName = () => ["Auto", "1/30", "Bulb"][program];
 const shutterLabel = t => t >= 1 ? +t.toFixed(2) + " s" : "1/" + Math.round(1/t) + " s";
@@ -171,7 +183,7 @@ function saveBias() {
 }
 $("zero").onclick = () => { $("offset").value = 0; saveBias(); };
 $("offset").oninput = saveBias;
-$("light").onchange = $("support").onchange = refresh;
+$("legacy").onchange = $("light").onchange = $("support").onchange = refresh;
 for (const id of ["seconds","ev100"]) $(id).onchange = () => {
   $(id).value = readNumber(id, id === "seconds" ? 1 : 6);
   refresh();
@@ -189,7 +201,12 @@ function updateExposure(now) {
   const level = automatic ? metered ?? 6 : source === "custom" ? readNumber("ev100",6) : Number(source);
   const seconds = readNumber("seconds",1);
   const bias = +$("offset").value;
-  const key = [level,program,seconds,bias,flash,d,ev].join("/");
+  lowStops = program === 0 && !$("legacy").checked ?
+    Math.max(0, Math.min(2.25, (8-level)*0.5)) : 0;
+  set("lowNote", $("legacy").checked ? tr("V8 對照中，已關閉低光修正。|V8 comparison. Low-light adjustment off.") :
+    tr("Auto 低光模擬 · 環境光減 |Auto low-light simulation · Ambient reduction ") +
+    lowStops.toFixed(2) + tr(" 級。按使用經驗估算，未經實體相紙校準。| stops. Illustrative, not calibrated to a print."));
+  const key = [level,program,seconds,bias,flash,d,ev,lowStops].join("/");
   if (key !== exposureKey) {
     exposureKey = key;
     const shots = [-1,0,1].map(v => filmExposure(level,program,v,seconds,flash,d));
@@ -208,8 +225,8 @@ function updateExposure(now) {
     tr(" 僅模擬，無深度偵測。| Simulation only. No depth map."));
   const origin = !automatic ? tr("手動估算|Preset") + " · " + ($("light").selectedOptions?.[0]?.textContent || "").split(" · ")[0] :
     metered !== null ? tr("手機參數推算 · 請核對鏡頭|Camera estimate · Verify lens") :
-    tr("未能測光 · 暫用一般室內，可在進階資訊更改|No meter · Indoor assumed. Adjust in Advanced.");
-  set("origin", origin + (flash && !known ? tr(" · 補光按對焦檔估算| · Flash based on ring") : ""));
+    tr("未能測光 · 暫用一般室內，單一燈膽請揀「單燈室內」|No meter · Indoor assumed. Choose Single lamp if applicable.");
+  set("origin", ($("legacy").checked ? "V8 · " : "") + origin + (flash && !known ? tr(" · 補光按對焦檔估算| · Flash based on ring") : ""));
   set("diagnostics", (live ? phone + " mm · " : "") +
     (metered === null ? tr("未有可用 ISO、曝光時間或鏡頭資料。|Missing supported ISO, shutter or optics.") :
       "ISO " + settings.iso + " · " + shutterLabel(settings.exposureTime/10000)) +
@@ -278,7 +295,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v8|LIVE · v8")
+        ? tr("即時 · v9|LIVE · v9")
         : tr("相片|PHOTO"),
   );
   set(
@@ -650,6 +667,7 @@ function draw(now = performance.now()) {
       pos < src.length - dy - delta - 4 &&
       pos % (W * 4) >= delta &&
       pos % (W * 4) < W * 4 - delta;
+    const gray = lowStops ? (src[pos]*54 + src[pos+1]*183 + src[pos+2]*19) / 256 * gain[k] : 0;
     let luminance = 0;
     for (let ch = 0; ch < 3; ch++) {
       const t = pos + ch;
@@ -668,12 +686,13 @@ function draw(now = performance.now()) {
       const base = rgb * gain[k];
       const display = base * correction;
       const index = beam[k] + ch * 256;
-      if (compare) otherInput.data[i+ch] = display * otherFactors[index];
+      if (compare) otherInput.data[i+ch] = lowStops ? printInput(base,gray,otherFactors,index)*correction : display * otherFactors[index];
+      const current = lowStops ? printInput(base,gray,factors[active],index) : base*factors[active][index];
       if (analyze) {
-        luminance += Math.min(255, Math.round(base*factors[active][index])) * weights[ch];
+        luminance += Math.min(255, Math.round(current)) * weights[ch];
         for (let f = 0; f < 3; f++)
-          images[f].data[i+ch] = display * factors[f][index];
-      } else a[i+ch] = display * factors[active][index];
+          images[f].data[i+ch] = lowStops ? printInput(base,gray,factors[f],index)*correction : display * factors[f][index];
+      } else a[i+ch] = current * correction;
     }
     if (!analyze) continue;
     const L = luminance >> 8;
@@ -708,6 +727,7 @@ function draw(now = performance.now()) {
     known ? d : 1.5,
   );
   if (program) advice.ev = 0;
+  if (lowStops >= 1 && (!known || (d >= 0.9 && d <= 3))) advice.flash = true;
   if ((shot.stops < -0.8 || (shot.time > 1/30 && !$("support").checked)) &&
       (!known || (d >= 0.9 && d <= 3)) && program !== 2) advice.flash = true;
   images.forEach((im, i) => {
@@ -757,6 +777,7 @@ function explain(o, hot, cold) {
     "focusNote",
     !known ? tr("自行選檔|Choose ring") : o.tooClose ? tr("超出範圍|Too close") : tr("建議 |Suggested ") + label,
   );
+  if (lowStops >= 1 && !flash) set("why", tr("低光下主體可能偏暗，請比較補光效果。|Subject may look dark. Compare flash previews."));
   if (known && o.tooClose)
     w.push(
       tr("太近，請退至至少 |Step back to at least ") +
