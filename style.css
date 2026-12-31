@@ -483,3 +483,9 @@ summary { padding: 13px 0; cursor: pointer; color: var(--accent); }
 #pair span { display:block; font-size:12px; line-height:30px; }
 #pair [aria-pressed="true"] { outline:2px solid var(--accent); outline-offset:2px; color:var(--accent); }
 #flashHint { color:#c6cbca; font-size:13px; line-height:1.5; margin:11px 0 0; }
+
+#scenePanel { margin:10px 0; }
+.sceneLine { display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:600; }
+.sceneLine select { max-width:75%; min-width:0; background:#25292a; }
+#scenePanel #origin { font-size:12px; line-height:1.4; margin:5px 0; color:#c8cccc; }
+#manualLight input { font-size:16px; padding:6px; width:84px; }
