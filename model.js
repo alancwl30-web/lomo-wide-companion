@@ -81,20 +81,26 @@ function filmExposure(sceneEV, program, compensation, bulbTime, flashOn, distanc
   const fill = flashOn ? Math.min(available, Math.max(0.35, 1 - ambient) * 2 ** target) : 0;
   return { time, aperture, ambient, fill, stops: Math.log2(ambient) };
 }
-function shakeFrame(source, time, tripod, fill, aimX, aimY, width, height) {
-  const dest = source.slice();
+function shakeFrame(source, time, tripod, fill, aimX, aimY, width, height, dest = new Uint8ClampedArray(source.length)) {
+  dest.set(source);
   if (tripod || time <= 1/30) return dest;
   const radius = Math.min(14, Math.ceil(Math.sqrt(time * 30)));
-  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
-    const t = (j * width + i) * 4;
-    const weight = Math.min(0.9, fill) * Math.exp(-8 * ((i/width-aimX)**2 + (j/height-aimY)**2));
-    const dx = Math.min(radius, i, width-1-i);
-    const dy = Math.min(Math.round(dx/3), j, height-1-j);
-    const step = 4 * (dx + width*dy);
-    const half = 4 * (Math.round(dx/2) + width*Math.round(dy/2));
-    for (let c = t; c < t+3; c++) {
-      const blur = (source[c-step]+source[c-half]+source[c]+source[c+half]+source[c+step])/5;
-      dest[c] = weight * source[c] + (1-weight) * blur;
+  const horizontal = new Float32Array(width);
+  if (fill) for (let i=0; i<width; i++)
+    horizontal[i] = Math.min(0.9, fill) * Math.exp(-8 * (i/width-aimX)**2);
+  for (let j = 0; j < height; j++) {
+    const vertical = fill ? Math.exp(-8 * (j/height-aimY)**2) : 0;
+    for (let i = 0; i < width; i++) {
+      const t = (j * width + i) * 4;
+      const weight = horizontal[i] * vertical;
+      const dx = Math.min(radius, i, width-1-i);
+      const dy = Math.min(Math.round(dx/3), j, height-1-j);
+      const step = 4 * (dx + width*dy);
+      const half = 4 * (Math.round(dx/2) + width*Math.round(dy/2));
+      for (let c = t; c < t+3; c++) {
+        const blur = (source[c-step]+source[c-half]+source[c]+source[c+half]+source[c+step])/5;
+        dest[c] = weight * source[c] + (1-weight) * blur;
+      }
     }
   }
   return dest;
