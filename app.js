@@ -263,7 +263,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v6.1|LIVE · v6.1")
+        ? tr("即時 · v7|LIVE · v7")
         : tr("相片|PHOTO"),
   );
   set(
@@ -284,7 +284,7 @@ function language() {
   $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
   const notes = [
     "選鏡頭及拍攝模式，核對環境光。只有 Auto 可以比較三檔曝光。套用曝光不會改對焦環。手機對焦平面未必係主體距離。地面估距只計平地水平距離，移動後要重新估距。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Choose a lens and mode, then check lighting. Only Auto compares exposure compensation. Exposure suggestions leave the ring unchanged. Phone focus may miss the subject. Ground estimates are horizontal only. Measure again after moving. Set the camera by hand. Flash defaults to ON at power-up.",
-    "右下顯示預覽設定。即時預覽會穩定光暗，直方圖及警示採用穩定前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Bottom right shows preview settings. Live preview brightness is stabilized. The histogram and warnings use the unsmoothed simulation. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
+    "取景已套用菲林效果。按「輔助線」顯示白框、主體標記及直方圖。即時預覽會穩定光暗，直方圖及警示採用穩定及菲林調色前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Film is applied live. Tap Guides for framing, subject and histogram. Live preview brightness is stabilized. The histogram and warnings use the simulation before smoothing and film color. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
     "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
     "超廣角請換專用取景器。約 0.3 m 用最近刻度（英文手冊 0.6 m，繁中版 0.5 m），一般用 ∞。中間距離未校準。|Use the accessory finder for Ultra Wide. At 0.3 m use the closest mark (English manual 0.6 m, Traditional Chinese 0.5 m). Normally use infinity. Intermediate distances are uncalibrated.",
     "Safari 分享 → 加入主畫面 → 以網頁 App 開啟。相片留在本機，停止取景會回到示範。|Safari → Share → Add to Home Screen → Open as Web App. Photos stay local. Stopping the camera restores the demo.",
@@ -307,6 +307,7 @@ for (const b of ["info", "setup"])
     $("panel").showModal();
   };
 $("finder").onclick = (e) => {
+  if ($("finder").classList.contains("clean")) $("overlay").click();
   const r = $("finder").getBoundingClientRect();
   x = (e.clientX - r.left) / r.width;
   y = (e.clientY - r.top) / r.height;
@@ -663,7 +664,9 @@ function draw(now = performance.now()) {
   }
   // Never reuse a staging canvas between EVs. Each visible canvas
   // receives its own RGBA data directly, scaled by CSS for display.
-  screenCtx.putImageData(images[active], 0, 0);
+  shakeFrame(a, shot.time, $("support").checked, shot.fill, x, y, W, H, liveBase.data);
+  renderFilm(liveBase, look, livePhoto);
+  screenCtx.putImageData(livePhoto, 0, 0);
   $("shoot").disabled = false;
   if (!analyze) return;
   lastAnalysis = now;
@@ -717,7 +720,7 @@ function explain(o, hot, cold) {
   );
   if (program) set("why", tr("曝光補償只適用於 Auto。|Exposure compensation is available in Auto only."));
   if (shot.time > 1/30 && !$("support").checked) {
-    w.push(tr("慢快門 · 試拍會模擬手震，建議用腳架。|Slow shutter · Simulated shake on print. Try a tripod."));
+    w.push(tr("慢快門 · 預覽已模擬手震，建議用腳架。|Slow shutter · Simulated shake in preview. Try a tripod."));
     if (!program) set("why", tr("自動延長曝光，手持容易矇。|Auto extends exposure. Handheld blur is likely."));
   }
   if (shot.stops < -1.05 && !flash) w.push(tr("環境光不足，可試補光或延長曝光。|Low light. Try flash or longer exposure."));
@@ -803,9 +806,14 @@ $("referenceFile").onchange = () => {
 };
 window.addEventListener("pagehide",clearReference);
 let look = 0, frozen = null, prints = [];
+// Keep textures fixed between frames so grain cannot sparkle or change at capture.
+const liveBase = screenCtx.createImageData(W,H);
+const livePhoto = screenCtx.createImageData(W,H);
+const grainMap = Float32Array.from({length:W*H}, () => Math.random()+Math.random()-1);
+const haloBuffer = new Float32Array((W+1)*(H+1));
 // Integral image of bright areas for a soft, local halo.
 function filmLight(src) {
-  const stride = W + 1, sum = new Float32Array(stride * (H+1));
+  const stride = W + 1, sum = haloBuffer;
   for (let j=0; j<H; j++) {
     let row = 0;
     for (let i=0; i<W; i++) {
@@ -829,6 +837,11 @@ function instantPrint(frame, style) {
   c.fillStyle = "#faf9f3";
   c.fillRect(0, 0, paper.width, paper.height);
   const photo = c.createImageData(W, H);
+  renderFilm(frame, style, photo);
+  c.putImageData(photo, 27, 27);
+  return paper.toDataURL("image/png");
+}
+function renderFilm(frame, style, photo) {
   const src = frame.data, dst = photo.data;
   const light = style === 2 ? null : filmLight(src);
   const warm = style === 1;
@@ -841,7 +854,7 @@ function instantPrint(frame, style) {
       const r = ((u/W-0.5)**2+(v/H-0.5)**2)*2;
       const shade = 1 - (warm ? 0.16 : 0.32)*r*r;
       const glow = light(u,v)*(1-lum/255);
-      const grain = (Math.random()+Math.random()-1)*(warm ? 14 : 11);
+      const grain = grainMap[i >> 2]*(warm ? 14 : 11);
       for (let ch=0;ch<3;ch++) {
         const color = (lum+(src[i+ch]-lum)*(warm ? 0.87 : 1.24))*shade;
         const z = Math.min(1, Math.max(0, color/255));
@@ -852,7 +865,7 @@ function instantPrint(frame, style) {
       dst[i+3]=255;
       continue;
     }
-    const grain = (Math.random() + Math.random() - 1) * 6;
+    const grain = grainMap[i >> 2] * 6;
     for (let ch = 0; ch < 3; ch++) {
       const v = (lum + (src[i+ch] - lum) * 0.92) / 255;
       const tone = v + 0.32 * v * (1 - v) * (2 * v - 1);
@@ -861,14 +874,29 @@ function instantPrint(frame, style) {
     }
     dst[i+3] = 255;
   }
-  c.putImageData(photo, 27, 27);
-  return paper.toDataURL("image/png");
 }
+function indicateLook() {
+  for (const id of ["liveLooks", "looks"])
+    Array.from($(id).children).forEach((b,i) =>
+      b.setAttribute("aria-pressed", String(i === look)));
+}
+$("overlay").onclick = () => {
+  const clean = $("finder").classList.toggle("clean");
+  $("overlay").setAttribute("aria-pressed", String(!clean));
+};
+Array.from($("liveLooks").children).forEach((button, i) => {
+  button.onclick = () => {
+    look = i;
+    indicateLook();
+    renderFilm(liveBase, look, livePhoto);
+    screenCtx.putImageData(livePhoto, 0, 0);
+  };
+});
+indicateLook();
 function develop(index) {
   if (!frozen) return;
   look = index;
-  Array.from($("looks").children).forEach((b,i) =>
-    b.setAttribute("aria-pressed", String(i===look)));
+  indicateLook();
   const url = prints[look] ||= instantPrint(frozen, look);
   $("result").src = url;
   $("savePrint").href = url;
@@ -876,7 +904,7 @@ function develop(index) {
 }
 Array.from($("looks").children).forEach((b,i) => b.onclick = () => develop(i));
 $("shoot").onclick = () => {
-  frozen = { data: shakeFrame(images[ev+1].data, shot.time, $("support").checked, shot.fill, x, y, W, H) };
+  frozen = { data: liveBase.data.slice() };
   prints = [];
   develop(look);
   set("recipe", profiles[lens].mm + " mm · " + $("reading").textContent +
@@ -892,6 +920,7 @@ $("again").onclick = () => $("print").close();
 $("print").onclose = () => {
   frozen = null;
   prints = [];
+  refresh();
   $("result").removeAttribute("src");
   $("savePrint").removeAttribute("href");
 };
