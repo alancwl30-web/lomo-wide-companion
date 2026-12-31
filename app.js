@@ -148,7 +148,13 @@ $("lock").onclick = () => {
   refresh();
 };
 let program = 0, shot, meterAt = -Infinity, metered = null, settings = {};
-let exposureKey = "", factors;
+let exposureKey = "", factors, otherShot, otherFactors;
+function beamTable(s,bias) {
+  // Subtle cool fill in linear light. Ambient color remains unchanged.
+  const tint = [0.96,1,1.09];
+  return Float32Array.from({length:768}, (_, i) =>
+    Math.pow((s.ambient + s.fill * (i % 256) / 255 * tint[i >> 8]) * 2 ** bias, 1/2.2));
+}
 const modeName = () => ["Auto", "1/30", "Bulb"][program];
 const shutterLabel = t => t >= 1 ? +t.toFixed(2) + " s" : "1/" + Math.round(1/t) + " s";
 function readNumber(id, fallback) {
@@ -188,11 +194,18 @@ function updateExposure(now) {
     exposureKey = key;
     const shots = [-1,0,1].map(v => filmExposure(level,program,v,seconds,flash,d));
     shot = shots[ev+1];
-    // Cache linear-light ambient + flash at 256 beam weights for each EV.
-    factors = shots.map(s => Float32Array.from({length:256}, (_, i) =>
-      Math.pow((s.ambient + s.fill*i/255) * 2 ** bias, 1/2.2)));
+    factors = shots.map(s => beamTable(s,bias));
+    otherShot = filmExposure(level,program,ev,seconds,!flash,d);
+    otherFactors = beamTable(otherShot,bias);
     dirty = true;
   }
+  const rangeText = known ? tr("估距約 |Estimated ") + d + " m" :
+    tr("按對焦檔假設 |Assuming ") + d + " m";
+  set("flashHint", rangeText + " · " + (d < 0.9 ?
+    tr("近距離容易過曝。|Close subject may clip.") : d > 3 ?
+    tr("主體較遠，補光有限。|Distant subject. Limited fill.") :
+    tr("點主畫面指定補光位置。|Tap the main view to place the subject.")) +
+    tr(" 僅模擬，無深度偵測。| Simulation only. No depth map."));
   const origin = !automatic ? tr("手動估算|Preset") + " · " + ($("light").selectedOptions?.[0]?.textContent || "").split(" · ")[0] :
     metered !== null ? tr("手機參數推算 · 請核對鏡頭|Camera estimate · Verify lens") :
     tr("未能測光 · 暫用一般室內，可在進階資訊更改|No meter · Indoor assumed. Adjust in Advanced.");
@@ -222,6 +235,7 @@ const groups = {
   },
   strip: (i) => (ev = i - 1),
   ring: (i) => (ring = i),
+  pair: (i) => (flash = !!i),
   flash: (i) => (flash = !!i),
 };
 function center() {
@@ -242,6 +256,7 @@ function refresh() {
     lenses: lens,
     ring,
     strip: ev + 1,
+    pair: +flash,
     flash: +flash,
   }))
     Array.from($(id).children).forEach((b, i) =>
@@ -263,7 +278,7 @@ function refresh() {
     scene === demo
       ? tr("示範|DEMO")
       : scene === video
-        ? tr("即時 · v7|LIVE · v7")
+        ? tr("即時 · v8|LIVE · v8")
         : tr("相片|PHOTO"),
   );
   set(
@@ -283,6 +298,7 @@ function language() {
   $("setup").ariaLabel = tr("取景設定|Viewfinder settings");
   $("device").options[0].text = tr("自動選擇後鏡|Prefer rear camera");
   const notes = [
+    "閃燈比較用同一畫格模擬。Auto 開閃燈時會按假設距離縮短部分慢快門，實機程式可能不同。無法重現真實陰影及反光，亦不會啟動手機閃燈。|Flash comparison uses one frame. Auto may shorten a slow shutter based on assumed distance. Actual camera behavior, shadows and reflections may differ. The phone flash stays off.",
     "選鏡頭及拍攝模式，核對環境光。只有 Auto 可以比較三檔曝光。套用曝光不會改對焦環。手機對焦平面未必係主體距離。地面估距只計平地水平距離，移動後要重新估距。套用只改預覽，請自行調校機身。開機預設閃燈開啟。|Choose a lens and mode, then check lighting. Only Auto compares exposure compensation. Exposure suggestions leave the ring unchanged. Phone focus may miss the subject. Ground estimates are horizontal only. Measure again after moving. Set the camera by hand. Flash defaults to ON at power-up.",
     "取景已套用菲林效果。按「輔助線」顯示白框、主體標記及直方圖。即時預覽會穩定光暗，直方圖及警示採用穩定及菲林調色前嘅模擬畫面。建議根據原畫面光暗及主體反差，手機自動曝光及 HDR 會影響判斷。|Film is applied live. Tap Guides for framing, subject and histogram. Live preview brightness is stabilized. The histogram and warnings use the simulation before smoothing and film color. Advice uses source brightness and subject contrast, affected by phone auto-exposure and HDR.",
     "白框係人像建議區。模糊假設主體在圓圈附近、背景在遠處，並無深度偵測。暗角、變形、補光及範圍皆為示意。|Keep faces inside the guides. Blur assumes a subject near the circle and distant surroundings. No depth sensing. Vignette, distortion and flash coverage are illustrative.",
@@ -499,7 +515,7 @@ function buildMap(p, o) {
         ? Math.round(o.blur * (1 - mix) + o.peripheral * mix)
         : 0;
       gain[k] = (1 - r * r * p.falloff) ** (1/2.2);
-      beam[k] = Math.round(255 * Math.exp(-dist * 5 - r * (lens ? 3 : 1)));
+      beam[k] = Math.round(255 * Math.exp(-dist * 9 - r * (lens ? 2.1 : 0.8)));
     }
   return { map, gain, radius, beam };
 }
@@ -587,7 +603,8 @@ function draw(now = performance.now()) {
   );
   const live = scene === video;
   const resetLight = dirty;
-  const analyze = !live || dirty || now - lastAnalysis >= 120;
+  const compare = !live || dirty || now - pairTime >= 180;
+  const analyze = compare || now - lastAnalysis >= 120;
   if (live) lastPaint = now;
   if (dirty) {
     mapping = buildMap(p, o);
@@ -650,11 +667,13 @@ function draw(now = performance.now()) {
         : src[t];
       const base = rgb * gain[k];
       const display = base * correction;
+      const index = beam[k] + ch * 256;
+      if (compare) otherInput.data[i+ch] = display * otherFactors[index];
       if (analyze) {
-        luminance += Math.min(255, Math.round(base*factors[active][beam[k]])) * weights[ch];
+        luminance += Math.min(255, Math.round(base*factors[active][index])) * weights[ch];
         for (let f = 0; f < 3; f++)
-          images[f].data[i+ch] = display * factors[f][beam[k]];
-      } else a[i+ch] = display * factors[active][beam[k]];
+          images[f].data[i+ch] = display * factors[f][index];
+      } else a[i+ch] = display * factors[active][index];
     }
     if (!analyze) continue;
     const L = luminance >> 8;
@@ -667,6 +686,15 @@ function draw(now = performance.now()) {
   shakeFrame(a, shot.time, $("support").checked, shot.fill, x, y, W, H, liveBase.data);
   renderFilm(liveBase, look, livePhoto);
   screenCtx.putImageData(livePhoto, 0, 0);
+  if (compare) {
+    // Both sides come from this exact raw frame. Never reread the camera.
+    pairTime = now;
+    pairCtx[+flash].putImageData(livePhoto,0,0);
+    shakeFrame(otherInput.data, otherShot.time, $("support").checked, otherShot.fill,
+      x,y,W,H,otherBase.data);
+    renderFilm(otherBase,look,otherPhoto);
+    pairCtx[+!flash].putImageData(otherPhoto,0,0);
+  }
   $("shoot").disabled = false;
   if (!analyze) return;
   lastAnalysis = now;
@@ -809,6 +837,12 @@ let look = 0, frozen = null, prints = [];
 // Keep textures fixed between frames so grain cannot sparkle or change at capture.
 const liveBase = screenCtx.createImageData(W,H);
 const livePhoto = screenCtx.createImageData(W,H);
+let pairTime = -Infinity;
+const pairCtx = ["without","withFlash"].map(id => $(id).getContext("2d"));
+const otherInput = screenCtx.createImageData(W,H);
+const otherBase = screenCtx.createImageData(W,H);
+const otherPhoto = screenCtx.createImageData(W,H);
+for (let i=3;i<otherInput.data.length;i+=4) otherInput.data[i]=255;
 const grainMap = Float32Array.from({length:W*H}, () => Math.random()+Math.random()-1);
 const haloBuffer = new Float32Array((W+1)*(H+1));
 // Integral image of bright areas for a soft, local halo.
@@ -888,8 +922,7 @@ Array.from($("liveLooks").children).forEach((button, i) => {
   button.onclick = () => {
     look = i;
     indicateLook();
-    renderFilm(liveBase, look, livePhoto);
-    screenCtx.putImageData(livePhoto, 0, 0);
+    refresh();
   };
 });
 indicateLook();
