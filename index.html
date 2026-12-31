@@ -23,6 +23,25 @@
         <button>Standard <b>35 mm</b></button
         ><button>Ultra Wide <b>21 mm</b></button>
       </div>
+      <div id="scenePanel">
+        <div class="sceneLine">
+          <label for="light" data-t="環境光|Lighting"></label>
+          <select id="light">
+            <option value="auto" data-t="自動 · 無讀數用室內|Auto · Indoor fallback"></option>
+            <option value="3" data-t="微光／夜晚|Dim / Night"></option>
+            <option value="5" data-t="單燈室內|Single lamp"></option>
+            <option value="6" data-t="一般室內|Indoor"></option>
+            <option value="8" data-t="光猛室內|Bright indoor"></option>
+            <option value="11" data-t="戶外陰影|Shade"></option>
+            <option value="13" data-t="陰天|Cloudy"></option>
+            <option value="15" data-t="晴天|Sunny"></option>
+            <option value="custom" data-t="自訂 EV100|Custom EV100"></option>
+          </select>
+        </div>
+        <label id="manualLight" hidden>EV100 <input type="number" min="-4" max="20" step="0.1" value="6" id="ev100"></label>
+
+        <p id="origin"></p>
+      </div>
       <div id="paper">
         <div id="finder" class="clean">
           <canvas id="screen" width="792" height="496"></canvas>
@@ -102,25 +121,12 @@
         <button>0.6 m</button><button>1–2 m</button><button>∞</button>
       </div>
         <p id="risk"></p>
-        <p id="origin"></p>
+
         <details id="advanced">
-          <summary data-t="進階資訊 · 環境光與校準|Advanced · Lighting and calibration"></summary>
+          <summary data-t="進階資訊 · 低光與校準|Advanced · Low light and calibration"></summary>
+        <label><input id="legacy" type="checkbox"> <span data-t="對照 V8 原有曝光|Compare with V8 exposure"></span></label>
+        <p id="lowNote"></p>
         <label><input id="support" type="checkbox"> <span data-t="腳架 · 關閉模擬手震|Tripod · No simulated shake"></span></label>
-        <div class="line">
-          <label for="light" data-t="環境光|Lighting"></label>
-          <select id="light">
-            <option value="auto" data-t="自動 · 無讀數用室內|Auto · Indoor fallback"></option>
-            <option value="3" data-t="微光 · EV 3|Dim · EV 3"></option>
-            <option value="5" data-t="偏暗室內 · EV 5|Low indoor · EV 5"></option>
-            <option value="6" data-t="一般室內 · EV 6|Indoor · EV 6"></option>
-            <option value="8" data-t="光猛室內 · EV 8|Bright indoor · EV 8"></option>
-            <option value="11" data-t="開揚陰影 · EV 11|Shade · EV 11"></option>
-            <option value="13" data-t="陰天 · EV 13|Cloudy · EV 13"></option>
-            <option value="15" data-t="晴天 · EV 15|Sunny · EV 15"></option>
-            <option value="custom" data-t="自訂 EV100|Custom EV100"></option>
-          </select>
-        </div>
-        <label id="manualLight" hidden>EV100 <input type="number" min="-4" max="20" step="0.1" value="6" id="ev100"></label>
         <strong id="exposureText"></strong>
           <p data-t="Auto 由相機選光圈及快門。以下數字係模擬推算，實機可能有差異。|In Auto the camera sets aperture and shutter. These estimates can differ from the camera."></p>
           <p id="delta"></p>
