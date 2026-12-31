@@ -73,12 +73,19 @@ function filmExposure(sceneEV, program, compensation, bulbTime, flashOn, distanc
   const rate = 8 * 2 ** sceneEV;
   const aperture = program === 0 && 64 * 2 ** target / rate < 1/250 ? 22 : 8;
   const ideal = aperture ** 2 / rate;
-  const time = program === 1 ? 1/30 : program === 2 ? bulbTime :
+  let time = program === 1 ? 1/30 : program === 2 ? bulbTime :
     Math.min(8, Math.max(1/250, ideal * 2 ** target));
-  const ambient = time / ideal;
-  // Illustrative fill limited by distance, not a measured flash power curve.
+  // Illustrative Auto flash balance: trade some ambient exposure for fill
+  // only when a nearby subject can receive it. Not a measured program line.
   const available = (13 / (aperture * Math.max(0.1, distance))) ** 2;
-  const fill = flashOn ? Math.min(available, Math.max(0.35, 1 - ambient) * 2 ** target) : 0;
+  if (flashOn && program === 0 && time > 1/30) {
+    const fraction = Math.min(0.75, available * 0.8 / 2 ** target);
+    time -= (time - 1/30) * fraction;
+  }
+  const ambient = time / ideal;
+  const close = Math.max(1, (0.85 / Math.max(0.1, distance)) ** 2);
+  const demand = Math.max(0.32 * 2 ** target, 1.12 * 2 ** target - ambient);
+  const fill = flashOn ? Math.min(available, demand * Math.min(4, close)) : 0;
   return { time, aperture, ambient, fill, stops: Math.log2(ambient) };
 }
 function shakeFrame(source, time, tripod, fill, aimX, aimY, width, height, dest = new Uint8ClampedArray(source.length)) {

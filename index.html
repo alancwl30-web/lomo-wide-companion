@@ -47,6 +47,14 @@
         <div class="toolbar"><button id="lock" disabled></button><button id="cancelAim" data-t="取消|Cancel"></button></div>
       </div>
       <button id="shoot" data-t="試拍即影即有|Try instant film"></button>
+      <section id="flashCompare">
+        <div class="line"><strong data-t="閃燈比較|Flash comparison"></strong><small data-t="輕觸套用|Tap to apply"></small></div>
+        <div id="pair">
+          <button><canvas id="without" width="594" height="372"></canvas><span data-t="無閃燈 · OFF|Flash off"></span></button>
+          <button><canvas id="withFlash" width="594" height="372"></canvas><span data-t="開閃燈 · ON|Flash on"></span></button>
+        </div>
+        <p id="flashHint"></p>
+      </section>
       <p id="coverage"></p>
       <div class="toolbar">
         <button id="camera">
